@@ -12,7 +12,7 @@
 <div class="cmd">status</div>
 <div class="stats">{% block stats %}{% endblock %}</div>
 <div class="stats"><span>{% if cfg.live_mode %}<b class="warn">Live</b>{% else %}Dry run, nothing is sent{% endif %}</span>
-  <span>{% if not agent_here %}Agent off{% elif cfg.paused %}Paused{% elif worker_alive %}<span class="good">Running</span>{% else %}<span class="bad">Worker not running</span>{% endif %}</span>
+  {% include "agent/_agent.html" %}
   {% if agent_here %}<form method="post" action="{% if cfg.paused %}{% url 'control' 'start' %}{% else %}{% url 'control' 'pause' %}{% endif %}">{% csrf_token %}<button class="btn py-0{% if cfg.paused %} btn-primary{% endif %}">{% if cfg.paused %}Start{% else %}Pause{% endif %}</button></form>{% endif %}</div>
 {% if cfg.notice %}<div class="notice">{{ cfg.notice|truncatechars:300 }}</div>{% endif %}
 <main>{% block main %}{% endblock %}</main>

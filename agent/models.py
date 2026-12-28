@@ -254,3 +254,22 @@ class AICall(models.Model):
 
     class Meta:
         ordering = ["-id"]
+
+
+class Activity(models.Model):
+    """One line of the live log. AI lines also keep what was sent and what came back."""
+    STATES = [("running", "Running"), ("done", "Done"), ("stopped", "Stopped"), ("failed", "Failed")]
+    stage = models.CharField(max_length=30)
+    state = models.CharField(max_length=10, choices=STATES, default="running")
+    text = models.TextField(blank=True)
+    job = models.ForeignKey(Job, null=True, blank=True, on_delete=models.SET_NULL, related_name="activity")
+    application = models.ForeignKey(Application, null=True, blank=True, on_delete=models.SET_NULL, related_name="activity")
+    call = models.ForeignKey(AICall, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    sent = models.TextField(blank=True)
+    got = models.TextField(blank=True)
+    thinking = models.TextField(blank=True)
+    seconds = models.FloatField(default=0)
+    created_at = models.DateTimeField(default=timezone.now, db_index=True)
+
+    class Meta:
+        ordering = ["-id"]

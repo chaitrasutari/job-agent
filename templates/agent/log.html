@@ -1,0 +1,12 @@
+{% extends "agent/base.html" %}
+{% block title %}Log | Job agent{% endblock %}
+{% block main %}<div class="cmd">watch agent</div>
+{% include "agent/_live_box.html" %}
+<section class="pane" id="pane" tabindex="-1">{% if line %}{% include "agent/_log_line.html" %}{% endif %}</section>
+<script>
+{const off=Date.now()/1000-{{ clock|stringformat:".3f" }};let open='';
+const tick=()=>document.querySelectorAll('[data-since]').forEach(e=>{const s=Math.max(0,Math.round(Date.now()/1000-off-e.dataset.since));e.textContent=s<60?s+' s':Math.floor(s/60)+' min '+s%60+' s'});
+const mark=()=>{const a=open&&document.getElementById(open);if(a)a.setAttribute('aria-current','true')};
+document.addEventListener('click',e=>{const a=e.target.closest('.jobs a');if(a)open=a.id});
+document.addEventListener('htmx:afterSettle',()=>{tick();mark()});tick();setInterval(tick,1000)}
+</script>{% endblock %}

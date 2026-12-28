@@ -12,7 +12,7 @@ from django.utils.dateparse import parse_datetime
 
 from agent.models import Application, Config, Job
 
-from . import sponsorship
+from . import activity, sponsorship
 from .places import country_of
 
 BLOCK = {"p", "div", "li", "br", "h1", "h2", "h3", "h4", "ul", "ol", "tr"}
@@ -155,16 +155,19 @@ def save_rows(source, board, rows, via="", company="", keep=None):
 def discover():
     """Refresh every board and job site. Returns (new job count, problems)."""
     from . import leads
+    activity.purge()
     cfg, problems, before = Config.load(), [], Job.objects.count()
     with httpx.Client(timeout=60, headers={"User-Agent": "job-agent-poc"}) as client:
         for line in cfg.lines(cfg.boards):
-            try:
-                source, board = parse_board(line)
-                rows = list((demo if source == "demo" else SOURCES[source])(client, board))
-            except (ValueError, KeyError, TypeError, httpx.HTTPError) as e:
-                problems.append(f"{line}: {e}")
-                continue
-            save_rows(source, board, rows)
+            with activity.doing("search", line) as row:
+                try:
+                    source, board = parse_board(line)
+                    rows = list((demo if source == "demo" else SOURCES[source])(client, board))
+                except (ValueError, KeyError, TypeError, httpx.HTTPError) as e:
+                    problems.append(f"{line}: {e}")
+                    row.state, row.text = "failed", f"{line}: {e}"
+                    continue
+                row.text = f"{line}: {len(rows)} open, {save_rows(source, board, rows)} new"
         problems += leads.search(client, cfg)
     cfg.last_search = timezone.now()
     cfg.save(update_fields=["last_search"])

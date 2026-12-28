@@ -11,6 +11,7 @@ from django.utils import timezone
 
 from agent.models import Application, Config, Fact, Job, StepLog
 
+from . import activity
 from . import answers as qa
 from . import browser as web
 from . import documents, sponsorship, writing
@@ -31,14 +32,18 @@ def step(app, name):
     app.step = name
     app.save(update_fields=["step", "updated_at"])
     row, start = StepLog(application=app, step=name), time.monotonic()
-    try:
-        yield row
-    except Exception as e:
-        row.ok, row.detail = False, row.detail or str(e)
-        raise
-    finally:
-        row.seconds = round(time.monotonic() - start, 1)
-        row.save()
+    with activity.doing(name, application=app) as line:
+        try:
+            yield row
+        except Exception as e:
+            row.ok, row.detail = False, row.detail or str(e)
+            raise
+        finally:
+            row.seconds = round(time.monotonic() - start, 1)
+            row.save()
+            line.text = row.detail
+            if not row.ok:
+                line.state = "stopped"
 
 
 def set_status(app, status, kind="", reason="", pending=None):
@@ -56,14 +61,19 @@ def search_and_score():
     facts = writing.confirmed_facts()
     if not facts:
         return new, 0, problems + ["Confirm your resume facts before jobs can be scored."]
-    scored = 0
-    for job in Job.objects.filter(status=Job.Status.NEW).order_by("-posted_at", "-id"):
-        if reason := hard_filter(job, cfg):
-            job.status, job.skip_reason = Job.Status.SKIPPED, reason[:300]
-            job.save()
-            continue
+    scored, left = 0, []
+    if fresh := list(Job.objects.filter(status=Job.Status.NEW).order_by("-posted_at", "-id")):
+        with activity.doing("filter") as line:
+            for job in fresh:
+                if reason := hard_filter(job, cfg):
+                    job.status, job.skip_reason = Job.Status.SKIPPED, reason[:300]
+                    job.save()
+                else:
+                    left.append(job)
+            line.text = f"{len(fresh)} checked, {len(left)} kept"
+    for job in left:
         if scored >= cfg.score_batch:
-            continue
+            break
         try:
             writing.score_job(job, facts)
         except AIUnavailable:
@@ -87,6 +97,7 @@ def queue_matches():
     jobs = Job.objects.filter(status=Job.Status.MATCHED, application__isnull=True).order_by("-fit_score")[:max(room, 0)]
     for j in jobs:
         Application.objects.get_or_create(job=j)
+        activity.note("queue", f"Added, fit {j.fit_score}", job=j)
     return len(jobs)
 
 
@@ -325,6 +336,7 @@ def work_once():
     app, was = claim()
     if not app:
         return False
+    activity.note("pick", "Approved, sending it" if was == S.APPROVED else "Preparing it", application=app)
     try:
         with web.session() as browser:
             submit(app, browser) if was == S.APPROVED else prepare(app, browser)
@@ -337,6 +349,10 @@ def work_once():
             set_status(app, S.UNCONFIRMED, "crash", str(e)[:500])
         else:
             set_status(app, S.FAILED, "error", str(e)[:500])
+    app.refresh_from_db()
+    good = app.status in (S.READY, S.APPROVED, S.CONFIRMED)
+    activity.note("submit" if app.intent_at else "review", app.get_status_display() + (f": {app.block_reason}" if app.block_reason else ""),
+                  "done" if good else "failed" if app.status == S.FAILED else "stopped", application=app)
     return True
 
 

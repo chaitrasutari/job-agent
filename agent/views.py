@@ -1,3 +1,4 @@
+import hashlib
 import re
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
@@ -6,14 +7,15 @@ from pathlib import Path
 from django.conf import settings as django_settings
 from django.db.models import Count, Q, Sum
 from django.db.models.functions import TruncDate
-from django.http import FileResponse, Http404
+from django.http import FileResponse, Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from .models import AICall, Application, Config, Fact, Job, Profile, SavedAnswer, StepLog, VisaAnswer
-from .services import feeds, pipeline, profile_links, writing
+from .models import Activity, AICall, Application, Config, Fact, Job, Profile, SavedAnswer, StepLog, VisaAnswer
+from .services import activity, feeds, pipeline, profile_links, writing
 from .services.llm import MODEL_CHOICES, AIError, total_spend
 from .services.places import NAMES
 from .services.resume import import_resume
@@ -159,6 +161,38 @@ def app_file(request, pk, kind):
 
 def step_shot(request, pk):
     return _send(get_object_or_404(StepLog, pk=pk).screenshot)
+
+
+# ---- live log ------------------------------------------------------------
+
+def _live(request):
+    lines = list(Activity.objects.select_related("job", "call").defer("sent", "got", "thinking")[:100])
+    for x in lines:
+        x.what = activity.STAGES.get(x.stage, {"name": x.stage, "doing": ""})
+    cur, cfg = activity.now(), Config.load()
+    alive = bool(cfg.heartbeat and cfg.heartbeat > timezone.now() - timedelta(minutes=15))
+    body = render_to_string("agent/_live.html", {
+        "current": cur, "idle": "" if cur else activity.idle(cfg, alive, pipeline.ready_to_run()), "flow": activity.flow(cur), "lines": lines})
+    return {"live": body, "version": hashlib.sha256(body.encode()).hexdigest()[:16]}
+
+
+def log(request, pk=None):
+    line = get_object_or_404(Activity.objects.select_related("job", "application", "call"), pk=pk) if pk else None
+    if line:
+        line.what = activity.STAGES.get(line.stage, {"name": line.stage})
+        if request.headers.get("HX-Request"):
+            return render(request, "agent/_log_line.html", {"line": line})
+    else:
+        activity.purge()
+    return render(request, "agent/log.html", {"page": "log", "line": line, "clock": timezone.now().timestamp(), **_live(request)})
+
+
+def log_live(request):
+    """Asked every two seconds by the open page; sends nothing when nothing changed."""
+    live = _live(request)
+    if request.GET.get("v") == live["version"]:
+        return HttpResponse(status=204)
+    return render(request, "agent/_live_box.html", {**live, "page": "log", "oob": True})
 
 
 # ---- costs and funnel ----------------------------------------------------

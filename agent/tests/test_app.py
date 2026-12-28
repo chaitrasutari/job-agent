@@ -1,4 +1,5 @@
 import json
+from datetime import timedelta
 from decimal import Decimal
 from types import SimpleNamespace
 from unittest import mock
@@ -6,9 +7,10 @@ from unittest import mock
 import httpx
 from django.test import TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 
-from agent.models import AICall, Application, Config, Fact, Job, Profile
-from agent.services import feeds, llm, resume
+from agent.models import Activity, AICall, Application, Config, Fact, Job, Profile
+from agent.services import activity, feeds, llm, resume
 from agent.services.schemas import JobScore
 
 from .base import SAMPLE, set_up_user
@@ -18,7 +20,7 @@ from .base import SAMPLE, set_up_user
 class Pages(TestCase):
     def test_pages_open_empty_and_set_up(self):
         for _ in range(2):
-            for p in ("applied", "queue", "needs", "costs", "funnel", "settings"):
+            for p in ("applied", "queue", "needs", "log", "costs", "funnel", "settings"):
                 with self.subTest(p):
                     self.assertEqual(self.client.get(reverse(p)).status_code, 200)
             if not Profile.load().resume_text:
@@ -72,6 +74,33 @@ class Pages(TestCase):
         self.assertIn("$0.33", body)
         self.assertIn("Cost $0.330", body)
 
+    def test_log_shows_the_stage_and_job(self):
+        j = Job.objects.create(source="x", board="x", external_id="1", company="Acme", title="Data <b>Engineer", url="https://x", apply_url="https://x")
+        app = Application.objects.create(job=j, status="working", claimed_at=timezone.now())
+        with activity.doing("write_letter", application=app, sent="<script>x\x00"):
+            body = self.client.get("/log/").content.decode()
+            self.assertIn("Writing the cover letter</b> for <b>Data &lt;b&gt;Engineer</b>, Acme", body)
+            marks = {r["key"]: r["mark"] for g in activity.flow(activity.now()) for r in g["rows"]}
+            self.assertEqual((marks["write_resume"], marks["write_letter"], marks["fact_check"], marks["search"]), ("done", "now", "", ""))
+            v = body.split("?v=")[1].split('"')[0]
+            self.assertEqual(self.client.get(f"/log/live/?v={v}").status_code, 204)
+        self.assertEqual(self.client.get(f"/log/live/?v={v}").status_code, 200)
+        self.assertEqual(activity.now()["stage"], "write_letter")  # between two steps, the job is still shown
+        Application.objects.update(status="ready", claimed_at=None)
+        self.assertIsNone(activity.now())
+        page = self.client.get(f"/log/{Activity.objects.get().pk}/", headers={"hx-request": "true"}).content.decode()
+        self.assertIn("&lt;script&gt;x", page)
+
+    def test_log_forgets_and_recovers(self):
+        for days, state in ((31, "done"), (0, "running")):
+            Activity.objects.create(stage="score", state=state, created_at=timezone.now() - timedelta(days=days))
+        self.client.get("/log/")
+        activity.interrupted()
+        self.assertEqual(Activity.objects.get().state, "failed")
+        with mock.patch.object(Activity, "save", side_effect=RuntimeError("disk full")), self.assertLogs("agent.services.activity"):
+            with activity.doing("score"):  # a broken log never stops the work
+                pass
+
     def test_job_text_is_escaped(self):
         j = Job.objects.create(source="x", board="x", external_id="1", company="<script>alert(1)</script>", title="T",
                                description="<img src=x onerror=1>", url="https://x", apply_url="https://x")
@@ -123,6 +152,15 @@ class AI(TestCase):
         kw = self.create.call_args.kwargs
         self.assertNotIn("temperature", kw)
         self.assertEqual(kw["output_config"]["format"]["type"], "json_schema")
+
+    def test_log_keeps_what_was_sent_and_the_reasoning(self):
+        r = self.reply(self.GOOD)
+        r.content.insert(0, SimpleNamespace(type="thinking", thinking="Python matches."))
+        self.ask(self.reply("{oops"), r)
+        good, bad = Activity.objects.all()
+        self.assertEqual((good.state, good.text, good.thinking, good.got, good.sent), ("done", "Fit 80", "Python matches.", self.GOOD, "s\n\nu"))
+        self.assertEqual((good.call.cost, bad.state, bad.got), (Decimal("0.081"), "failed", "{oops"))
+        self.assertEqual(self.create.call_args.kwargs["thinking"], {"type": "adaptive", "display": "summarized"})
 
     def test_bad_answers_are_paid_for_and_retried_once(self):
         self.assertEqual(self.ask(self.reply("{oops"), self.reply(self.GOOD)).score, 80)

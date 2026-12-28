@@ -1,0 +1,1 @@
+<div id="live" hx-get="{% url 'log_live' %}?v={{ version }}" hx-trigger="every 2s [!document.hidden]" hx-swap="outerHTML">{{ live }}</div>{% if oob %}{% include "agent/_agent.html" %}{% endif %}

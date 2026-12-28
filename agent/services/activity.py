@@ -1,0 +1,129 @@
+"""The live log: one line per thing the agent does, and where it is in the flow right now.
+
+Lines hold resume and job text, so they are deleted after KEEP. Logging never stops the agent's work."""
+import logging
+import time
+from contextlib import contextmanager
+from datetime import timedelta
+
+from django.conf import settings
+from django.utils import timezone
+
+from agent.models import Activity, Application, Config
+
+log = logging.getLogger(__name__)
+S = Application.Status
+KEEP = timedelta(days=30)
+STALE = timedelta(minutes=20)
+is_worker = False  # set by the worker, so long steps also count as a sign of life
+
+# The whole flow in order: key, name, what it does, and how it reads while running.
+FLOW = [
+    ("Find jobs", [
+        ("search", "search", "Looks for new posts on your job boards and lists", "Searching for jobs"),
+        ("filter", "filter", "Drops jobs that miss your roles, places or visa rule", "Filtering jobs"),
+        ("score", "score", "AI rates how well each job fits you, 0 to 100", "Scoring the fit"),
+        ("queue", "queue", "Good matches join the queue, best fit first", "Adding jobs to the queue"),
+    ]),
+    ("Prepare one job", [
+        ("pick", "pick", "Takes the next job from the queue", "Picking the next job"),
+        ("check_form", "read form", "Opens the application and reads its questions", "Reading the application form"),
+        ("write_resume", "resume", "AI writes a resume for this job from your facts", "Writing the resume"),
+        ("write_letter", "letter", "AI writes the cover letter and open answers", "Writing the cover letter"),
+        ("fact_check", "fact check", "Checks every line against your confirmed facts", "Checking the facts"),
+        ("make_documents", "make PDFs", "Turns the resume and letter into files", "Making the PDFs"),
+        ("fill_form", "fill form", "Fills in the form without sending it", "Filling in the application"),
+    ]),
+    ("You decide", [("review", "review", "You read it and approve or decline", "Waiting for your review")]),
+    ("Send", [("submit", "submit", "Fills the form again, presses Submit once, waits for a confirmation", "Sending the application")]),
+]
+STAGES = {key: {"group": g, "name": name, "doing": doing} for g, rows in FLOW for key, name, _, doing in rows}
+STAGES["read_resume"] = {"group": "", "name": "read resume", "doing": "Reading your resume"}
+AI_STAGE = {"score": "score", "resume": "write_resume", "letter": "write_letter", "match": "check_form", "parse_resume": "read_resume"}
+
+
+def _save(row):
+    try:
+        for k in ("text", "sent", "got", "thinking"):
+            setattr(row, k, getattr(row, k).replace("\x00", ""))
+        row.save()
+        if is_worker:
+            Config.objects.filter(pk=1).update(heartbeat=timezone.now())
+    except Exception:
+        log.exception("Could not write to the activity log")
+
+
+@contextmanager
+def doing(stage, text="", job=None, application=None, sent=""):
+    """A line that shows as running until the block ends. Set row.text to say how it went."""
+    start = time.monotonic()
+    row = Activity(stage=stage, text=text, sent=sent, job=job or (application.job if application else None), application=application)
+    _save(row)
+    try:
+        yield row
+    except BaseException as e:
+        # Blocked errors carry a kind: an expected stop, not a fault.
+        row.state, row.text = "stopped" if getattr(e, "kind", "") else "failed", row.text or str(e)
+        raise
+    else:
+        if row.state == "running":
+            row.state = "done"
+    finally:
+        row.seconds = round(time.monotonic() - start, 1)
+        _save(row)
+
+
+def note(stage, text, state="done", job=None, application=None):
+    _save(Activity(stage=stage, text=text, state=state, job=job or (application.job if application else None), application=application))
+
+
+def interrupted():
+    """The worker just started, so nothing it was doing before is still running."""
+    Activity.objects.filter(state="running").exclude(stage="read_resume").update(state="failed", text="Interrupted: the agent restarted")
+
+
+def purge():
+    Activity.objects.filter(created_at__lt=timezone.now() - KEEP).delete()
+
+
+def now():
+    """What is happening right now: stage, job and start time, or None."""
+    recent = timezone.now() - STALE
+    running = list(Activity.objects.filter(state="running", created_at__gte=recent).select_related("job").order_by("-id")[:20])
+    row = next((r for r in running if r.stage != "read_resume"), None)
+    if not row:  # between two steps of the same job
+        app = Application.objects.filter(status__in=[S.WORKING, S.SUBMITTING], claimed_at__gte=recent).order_by("-claimed_at").first()
+        row = app and app.activity.select_related("job").order_by("-id").first() or next(iter(running), None)
+    if not row:
+        return None
+    return {**STAGES.get(row.stage, STAGES["pick"]), "stage": row.stage, "job": row.job, "text": row.text, "since": row.created_at}
+
+
+def idle(cfg, alive, missing):
+    """Why nothing is happening."""
+    if not settings.AGENT_HERE:
+        return "Agent off. Once it runs, this shows the stage and the job it is working on."
+    if missing:
+        return "Waiting for setup: " + ", ".join(m[0].lower() + m[1:] for m in missing) + "."
+    if cfg.paused:
+        return "Paused. Press Start above to begin."
+    if not alive:
+        return "The worker is not running."
+    if not cfg.last_search:
+        return "Idle. The first search starts in a few seconds."
+    return f"Idle. The next search is at {timezone.localtime(cfg.last_search + timedelta(hours=cfg.search_hours)):%H:%M}."
+
+
+def flow(current):
+    """The flow with each stage marked done, now or blank. Marks cover the current group only."""
+    count = lambda *s: Application.objects.filter(status__in=s).count()
+    waiting = {"queue": (count(S.QUEUED), "in queue", ""), "review": (count(S.READY), "for you", "warn"),
+               "submit": (count(S.APPROVED), "approved", "")}
+    out = []
+    for group, rows in FLOW:
+        keys = [r[0] for r in rows]
+        at = keys.index(current["stage"]) if current and current["stage"] in keys else -1
+        out.append({"name": group, "rows": [
+            {"key": k, "name": name, "about": about, "mark": "now" if i == at else "done" if i < at else "",
+             "n": waiting.get(k)} for i, (k, name, about, _) in enumerate(rows)]})
+    return out

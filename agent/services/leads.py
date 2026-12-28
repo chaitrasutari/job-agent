@@ -16,7 +16,7 @@ from django.utils.dateparse import parse_date, parse_datetime
 
 from agent.models import CompanyBoard, Job
 
-from . import feeds, sponsorship
+from . import activity, feeds, sponsorship
 from .places import country_of
 
 RAW = "https://raw.githubusercontent.com/jobright-ai/{}/HEAD/README.md"
@@ -232,7 +232,12 @@ def save_links(leads, cfg, source, via):
 
 
 def search(client, cfg):
-    problems = jobright(client, cfg) if cfg.use_jobright else []
-    if cfg.use_foorilla and settings.FOORILLA_API_KEY:
-        problems += foorilla(client, cfg)
+    problems = []
+    for name, site, on in (("Jobright", jobright, cfg.use_jobright), ("foorilla", foorilla, cfg.use_foorilla and settings.FOORILLA_API_KEY)):
+        if on:
+            with activity.doing("search", name) as line:
+                before = Job.objects.count()
+                bad = site(client, cfg)
+                line.text = f"{name}: {Job.objects.count() - before} new" + (f", {len(bad)} problems" if bad else "")
+                problems += bad
     return problems

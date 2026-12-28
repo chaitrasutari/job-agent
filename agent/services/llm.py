@@ -8,6 +8,8 @@ from pydantic import ValidationError
 
 from agent.models import AICall, Config
 
+from . import activity
+
 log = logging.getLogger(__name__)
 
 # USD per million tokens: input, output, cache read, cache write. Checked 2026-12.
@@ -46,25 +48,45 @@ def price(model, usage):
     return (usage["in"] * p_in + usage["out"] * p_out + usage["read"] * p_read + usage["write"] * p_write) / 1_000_000
 
 
+# How each result reads in the log.
+SUMMARY = {
+    "score": lambda r: f"Fit {r.score}",
+    "resume": lambda r: f"Draft written, covers {sum(bool(x.fact_ids) for x in r.requirements)} of {len(r.requirements)} requirements",
+    "letter": lambda r: "Cover letter written" + (f", {len(r.answers)} questions answered" if r.answers else ""),
+    "match": lambda r: f"{len(r.matches)} questions matched to your saved answers",
+    "parse_resume": lambda r: f"Found {len(r.experience)} jobs and {len(r.skills)} skills",
+}
+
+
 def ask(step, system, user, schema, *, model, context=None, application=None, job=None, effort="medium"):
     limit = Config.load().spend_limit
     if total_spend() >= limit:
         raise SpendLimitReached(f"AI spending limit of ${limit} reached. Raise it in Settings to continue.")
     if settings.LLM_PROVIDER == "demo":
         from . import demo_llm
-        result = demo_llm.answer(step, context or {})
-        AICall.objects.create(step=step, model="demo", application=application, job=job)
+        with _line(step, system, user, application, job) as line:
+            result = demo_llm.answer(step, context or {})
+            line.call = AICall.objects.create(step=step, model="demo", application=application, job=job)
+            line.got, line.text = result.model_dump_json(indent=2), SUMMARY[step](result)
         return result
     # Schema and JSON failures can succeed on a second try; the SDK does not retry them.
     for attempt in (1, 2):
-        result, why = _call(step, system, user, schema, model, application, job, effort)
+        with _line(step, system, user, application, job) as line:
+            result, why = _call(step, system, user, schema, model, application, job, effort, line)
+            line.text = SUMMARY[step](result) if result is not None else f"No usable answer: {why}"
+            if result is None:
+                line.state = "failed"
         if result is not None:
             return result
         log.warning("AI step %s attempt %s failed: %s", step, attempt, why)
     raise AIError(f"No usable AI answer for step '{step}': {why}")
 
 
-def _call(step, system, user, schema, model, application, job, effort):
+def _line(step, system, user, application, job):
+    return activity.doing(activity.AI_STAGE[step], job=job, application=application, sent=f"{system}\n\n{user}")
+
+
+def _call(step, system, user, schema, model, application, job, effort, line):
     import anthropic
 
     kwargs = {}
@@ -77,7 +99,7 @@ def _call(step, system, user, schema, model, application, job, effort):
         r = client.beta.messages.create(
             model=model, max_tokens=16000, system=system,
             messages=[{"role": "user", "content": user}],
-            thinking={"type": "adaptive"},
+            thinking={"type": "adaptive", "display": "summarized"},  # the summary goes to the log
             output_config={"effort": effort, "format": {
                 "type": "json_schema", "schema": anthropic.transform_schema(schema)}},
             **kwargs)
@@ -102,6 +124,9 @@ def _call(step, system, user, schema, model, application, job, effort):
     row.tokens_in, row.tokens_out = usage["in"] + usage["write"], usage["out"]
     row.tokens_cached = usage["read"]
     row.cost = price(r.model, usage)
+    line.call = row
+    line.thinking = "\n\n".join(b.thinking for b in r.content if b.type == "thinking" and b.thinking)
+    line.got = "\n\n".join(b.text for b in r.content if b.type == "text")
     result, why = None, f"stopped with {r.stop_reason}"
     if r.stop_reason == "end_turn":
         text = next((b.text for b in reversed(r.content) if b.type == "text"), "")

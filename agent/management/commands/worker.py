@@ -7,7 +7,7 @@ from django.db import close_old_connections
 from django.utils import timezone
 
 from agent.models import Config
-from agent.services import pipeline
+from agent.services import activity, pipeline
 from agent.services.llm import AIUnavailable
 
 
@@ -20,6 +20,8 @@ class Command(BaseCommand):
     def handle(self, *args, once=False, **kw):
         logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
         self.stdout.write("Worker started")
+        activity.is_worker = True
+        activity.interrupted()
         while True:
             close_old_connections()
             busy = False

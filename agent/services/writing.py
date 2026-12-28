@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 from agent.models import Config, Fact, Profile
 
-from . import factcheck
+from . import activity, factcheck
 from .llm import ask
 from .schemas import JobScore, TailoredResume, Written
 
@@ -96,7 +96,11 @@ def write_documents(app, open_questions, on_step):
             app.resume["answers"] = {a.question_key: [x.model_dump() for x in a.lines]
                                      for a in draft.answers if a.question_key in labels}
         on_step("fact_check")
-        recheck(app, labels, facts, profile)
+        with activity.doing("fact_check", application=app) as line:
+            recheck(app, labels, facts, profile)
+            bad = len(app.fact_check["problems"])
+            line.text = f"{app.fact_check['checked']} lines checked, " + (f"{bad} not supported by your facts" if bad else "all match your facts")
+            line.state = "stopped" if bad else "done"
         problems = app.fact_check["problems"]
         if not problems:
             break

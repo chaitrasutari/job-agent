@@ -8,7 +8,7 @@ from django.test import TransactionTestCase
 from django.utils import timezone
 from pypdf import PdfReader
 
-from agent.models import Application, Config, Job, VisaAnswer
+from agent.models import Activity, Application, Config, Job, VisaAnswer
 from agent.services import browser as web
 from agent.services import demo_llm, pipeline, schemas
 from demo_site.server import RECEIVED
@@ -67,6 +67,14 @@ class DryRun(Case):
         self.assertNotIn("Kubernetes", text)
         self.assertIn("Kubernetes", [g["text"] for g in a.gaps])
         self.assertTrue(a.fact_check["ok"])
+        page = self.client.get(f"/app/{a.pk}/")
+        for line in (a.resume["summary"]["text"], a.resume["letter"][0]["text"]):
+            self.assertContains(page, line)
+        # The log tells the same story, in the order of the flow map.
+        self.assertEqual(list(Activity.objects.filter(job=a.job).order_by("id").values_list("stage", flat=True)), [
+            "score", "queue", "pick", "check_form", "check_form", "write_resume", "write_letter", "fact_check", "make_documents", "fill_form", "review"])
+        self.assertFalse(Activity.objects.filter(state="running").exists())
+        self.assertEqual(Activity.objects.filter(job=self.app("captcha").job).first().state, "stopped")
 
 
 class Sending(Case):
