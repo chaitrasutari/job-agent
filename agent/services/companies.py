@@ -79,8 +79,7 @@ def add(client, lines, via):
     def live(line):
         source, board = feeds.parse_board(line)
         try:
-            read = feeds.greenhouse(client, board, short=True) if source == "greenhouse" else feeds.SOURCES[source](client, board)
-            return any(True for _ in read)
+            return any(True for _ in feeds.read_short(client, source, board))
         except httpx.HTTPStatusError as e:
             return False if e.response.status_code == 404 else None
         except (httpx.HTTPError, ValueError, KeyError, TypeError):

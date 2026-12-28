@@ -1,7 +1,10 @@
 """Public job feeds for Greenhouse, Lever and Ashby, and the free filters. No login, no scraping."""
+import ctypes
+import gc
 import html
 import logging
 import re
+import threading
 import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
@@ -25,6 +28,7 @@ log = logging.getLogger(__name__)
 # Companies whose public boards had open jobs in December 2026, on the job systems the agent can fill in.
 ALL_BOARDS = (Path(__file__).parent.parent / "boards.txt").read_text().splitlines()
 READERS = 4  # boards read at once
+LONG_LIST = threading.Lock()  # lists with every job's full text are large, so only one is held at a time
 OTHER_ROLE = "Title is not one of your target roles"
 BLOCK = {"p", "div", "li", "br", "h1", "h2", "h3", "h4", "ul", "ol", "tr"}
 
@@ -165,6 +169,22 @@ FIELDS = ("company", "title", "location", "country", "remote", "salary", "salary
           "apply_url", "posted_at")
 
 
+def read_short(client, source, board):
+    """A board's jobs, with the long texts left out where the job system allows it. `text_of` fetches them."""
+    if source == "greenhouse":
+        return greenhouse(client, board, short=True)
+    return demo(client, board) if source == "demo" else SOURCES[source](client, board)
+
+
+def free_memory():
+    """Hand memory back after a step that read a lot. Python keeps it otherwise, and small servers have little."""
+    gc.collect()
+    try:
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except (OSError, AttributeError):  # not Linux with glibc
+        pass
+
+
 def parse_board(line):
     """'greenhouse:acme' or a pasted careers link -> (source, board)."""
     line = line.strip()
@@ -216,23 +236,29 @@ def _as_job(r):
 def read_board(client, line, cfg, known=frozenset()):
     """One company's open jobs. Those that miss the user's roles, places or pay keep only their id, so many boards fit in memory."""
     source, board = parse_board(line)
-    read = {"greenhouse": lambda c, b: greenhouse(c, b, short=True), "demo": demo}.get(source) or SOURCES[source]
-    out, rows = [], list(read(client, board))
-    why = [basic_filter(_as_job(r), cfg) for r in rows]
-    if source == "greenhouse" and len(rows) < 1500 and sum(not w and (source, board, r["external_id"]) not in known for w, r in zip(why, rows)) > 5:
-        rows = list(greenhouse(client, board))  # one longer list instead of a request for each job
-        why = [basic_filter(_as_job(r), cfg) for r in rows]
-    for r, reason in zip(rows, why):
-        if reason:
-            unread = reason == OTHER_ROLE and not titles.verdict(r["title"], cfg)
-            out.append({"external_id": r["external_id"], "dropped": True} | ({"unread": r["title"]} if unread else {}))
-        elif (source, board, str(r["external_id"])) in known:
-            out.append({k: v for k, v in r.items() if k != "description"})  # its text is saved already
-        else:
-            try:
-                out.append({**r, "description": text_of(r)})
-            except httpx.HTTPError:  # its text did not load; try again next time
-                out.append({"external_id": r["external_id"], "dropped": True})
+    is_known = lambda r: (source, board, str(r["external_id"])) in known
+
+    def keep(rows):
+        """Goes through the jobs one at a time and lets go of the long texts of those that are dropped."""
+        for r in rows:
+            if reason := basic_filter(_as_job(r), cfg):
+                unread = reason == OTHER_ROLE and not titles.verdict(r["title"], cfg)
+                yield {"external_id": r["external_id"], "dropped": True} | ({"unread": r["title"]} if unread else {})
+            elif is_known(r):
+                yield {k: v for k, v in r.items() if k != "description"}  # its text is saved already
+            else:
+                try:
+                    yield {**r, "description": text_of(r)}
+                except httpx.HTTPError:  # its text did not load; try again next time
+                    yield {"external_id": r["external_id"], "dropped": True}
+
+    rows = read_short(client, source, board)
+    if source == "greenhouse":
+        rows = list(rows)
+        if len(rows) < 1500 and sum(not is_known(r) and not basic_filter(_as_job(r), cfg) for r in rows) > 5:
+            with LONG_LIST:
+                return source, board, list(keep(greenhouse(client, board)))  # one longer list instead of a request for each job
+    out = list(keep(rows))
     return source, board, out
 
 
@@ -298,6 +324,7 @@ def _sweep(client, boards, cfg, problems, related=False):
         row.text += f". {quiet} companies did not answer" if quiet else ""
         if len(problems) + quiet == len(boards):
             row.state = "failed"
+    free_memory()
     return unread
 
 

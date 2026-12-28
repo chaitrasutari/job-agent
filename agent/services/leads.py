@@ -173,16 +173,17 @@ def probe(client, leads):
     words = re.sub(r"[^\w\s-]", "", x.company.lower()).split()
     host = re.search(r"https?://(?:www\.)?([\w-]+)\.", x.website or "")
     for slug in dict.fromkeys(s for s in (base, "-".join(words), host and host[1]) if s and len(s) > 1):
-        for source, read in feeds.SOURCES.items():
+        for source in feeds.SOURCES:
             try:
-                rows = list(read(client, slug))
+                # Many boards are looked up at once, so keep texts only for the jobs that were asked for.
+                rows = [{**r, "description": feeds.text_of(r)} if _plain(r["title"]) in titles else {k: v for k, v in r.items() if k != "description"}
+                        for r in feeds.read_short(client, source, slug)]
             except ERRORS:
                 continue
             # The job's own text (or Greenhouse's company name) must name the company: "Software Engineer" exists everywhere.
             if any(_plain(r["title"]) in titles and (sponsorship.key(r["company"]) == base and source == "greenhouse"
                    or base in re.sub(r"[\W_]+", "", feeds.text_of(r).lower())) for r in rows):
-                # Many boards are looked up at once, so keep full texts only for the jobs that were asked for.
-                return source, slug, [r if _plain(r["title"]) in titles else {k: v for k, v in r.items() if k != "description"} for r in rows]
+                return source, slug, rows
     return "", "", []
 
 
@@ -215,7 +216,8 @@ def trace(client, cfg, leads, source, via):
         titles = {_plain(x.title) for x in xs}
         if system and (system, board) not in known:
             try:
-                rows = rows if rows is not None else list(feeds.SOURCES[system](client, board))
+                rows = rows if rows is not None else [
+                    {**r, "description": feeds.text_of(r)} if _plain(r["title"]) in titles else r for r in feeds.read_short(client, system, board)]
             except ERRORS as e:
                 problems.append(f"{system}:{board}: {e}")
                 continue
