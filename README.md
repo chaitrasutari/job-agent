@@ -92,6 +92,8 @@ On your own server, set `PUBLIC=1`, `ALLOWED_HOSTS` and `DASHBOARD_PASSWORD`, an
 
 The **log** page shows every stage from search to submit, marks the one running now and names the job. Beside it, a chat block shows Claude's reasoning summary and answer while they are being written. Below is a log of every step. Open an AI line to see what was sent, what came back, and a short summary of the AI's reasoning. Lines are deleted after 30 days.
 
+**Find jobs now** on the log page searches and filters only: no AI, no queue and no applications. It works with the agent off. The jobs it kept are on the funnel page under **kept**.
+
 ## Rules built into the code
 
 | Rule | Where |

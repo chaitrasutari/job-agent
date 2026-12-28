@@ -1,11 +1,13 @@
 import hashlib
 import re
+import threading
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from django.conf import settings as django_settings
-from django.db.models import Count, Q, Sum
+from django.db import close_old_connections
+from django.db.models import Count, F, Q, Sum
 from django.db.models.functions import TruncDate
 from django.http import FileResponse, Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -250,13 +252,15 @@ def funnel(request):
         lost[label] = lost.get(label, 0) + n
     if n := apps.filter(status=S.DECLINED).count():
         lost["Declined by you"] = n
-    q = request.GET.get("q", "").strip()
-    jobs = Job.objects.all()
+    q, show = request.GET.get("q", "").strip(), request.GET.get("show", "")
+    own = Q(skip_reason__startswith="Apply yourself")
+    jobs = Job.objects.filter({"kept": Q(status__in=["new", "matched"]), "yourself": own}.get(show, Q()))
     if q:
         jobs = jobs.filter(Q(company__icontains=q) | Q(title__icontains=q) | Q(skip_reason__icontains=q))
-    return render(request, "agent/funnel.html", {"page": "funnel", "stages": stages, "q": q, "n_jobs": jobs.count(),
+    return render(request, "agent/funnel.html", {"page": "funnel", "stages": stages, "q": q, "show": show,
+                                                 "tabs": [("", "all"), ("kept", "kept"), ("yourself", "apply yourself")], "n_jobs": jobs.count(),
                                                  "lost": sorted(lost.items(), key=lambda x: -x[1]),
-                                                 "jobs": jobs.select_related("application").order_by("-found_at", "-fit_score")[:200],
+                                                 "jobs": jobs.select_related("application").order_by(*(["-fit_score", F("posted_at").desc(nulls_last=True)] if show else ["-found_at", "-fit_score"]))[:200],
                                                  "failed": apps.filter(status=S.FAILED).select_related("job")[:50]})
 
 
@@ -429,6 +433,7 @@ def _save_filters(request, d):
     cfg.save(update_fields=[k for k, *_ in FILTERS] + ["min_salary", "remote_ok", "last_search", "use_jobright", "use_foorilla", "sponsor_filter"])
     # Free filters are run again on jobs they skipped; jobs the AI already scored keep their score.
     Job.objects.filter(status="skipped", fit_score__isnull=True).update(status="new", skip_reason="")
+    pipeline.filter_new(cfg)
     return "filters"
 
 
@@ -450,6 +455,13 @@ def _save_limits(request, d):
     return "limits"
 
 
+def _find():
+    try:
+        pipeline.find_only()
+    finally:
+        close_old_connections()
+
+
 @require_POST
 def control(request, action):
     cfg = Config.objects.filter(pk=Config.load().pk)
@@ -459,6 +471,13 @@ def control(request, action):
         if missing := pipeline.ready_to_run():
             return settings_page(request, error="Before starting: " + "; ".join(missing) + ".", status=400)
         cfg.update(paused=False, notice="")
+    elif action == "find":
+        c = cfg.get()
+        if not c.lines(c.target_titles) or not (c.lines(c.boards) or c.use_jobright):
+            return settings_page(request, error="Before searching, add your target roles and at least one job board or Jobright under Job filters.", status=400)
+        if not activity.now():
+            threading.Thread(target=_find, daemon=True).start()
+        return redirect("log")
     elif action == "dry-run":
         cfg.update(live_mode=False)
     elif action == "live":

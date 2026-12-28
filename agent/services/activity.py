@@ -12,7 +12,7 @@ from django.utils import timezone
 
 from pydantic_core import from_json
 
-from agent.models import Activity, Application, Config
+from agent.models import Activity, Application, Config, Job
 
 log = logging.getLogger(__name__)
 S = Application.Status
@@ -130,7 +130,8 @@ def idle(cfg, alive, missing):
 def flow(current):
     """The flow with each stage marked done, now or blank. Marks cover the current group only."""
     count = lambda *s: Application.objects.filter(status__in=s).count()
-    waiting = {"queue": (count(S.QUEUED), "in queue", ""), "review": (count(S.READY), "for you", "warn"),
+    kept = 0 if current and current["stage"] in ("search", "filter") else Job.objects.filter(status__in=["new", "matched"]).count()
+    waiting = {"filter": (kept, "kept", ""), "queue": (count(S.QUEUED), "in queue", ""), "review": (count(S.READY), "for you", "warn"),
                "submit": (count(S.APPROVED), "approved", "")}
     out = []
     for group, rows in FLOW:

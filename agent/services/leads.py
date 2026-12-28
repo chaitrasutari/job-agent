@@ -181,7 +181,8 @@ def probe(client, leads):
             # The job's own text (or Greenhouse's company name) must name the company: "Software Engineer" exists everywhere.
             if any(_plain(r["title"]) in titles and (sponsorship.key(r["company"]) == base and source == "greenhouse"
                    or base in re.sub(r"[\W_]+", "", r["description"].lower())) for r in rows):
-                return source, slug, rows
+                # Many boards are looked up at once, so keep full texts only for the jobs that were asked for.
+                return source, slug, [r if _plain(r["title"]) in titles else {k: v for k, v in r.items() if k != "description"} for r in rows]
     return "", "", []
 
 
@@ -195,7 +196,7 @@ def trace(client, cfg, leads, source, via):
     # Companies already known to sponsor are looked up first.
     likely = lambda k: not sponsorship.assess(groups[k][0].as_job(source), cfg)[0]
     todo = sorted((k for k in groups if k and k not in saved), key=likely)[:LOOKUPS]
-    with ThreadPoolExecutor(6) as pool:
+    with ThreadPoolExecutor(4) as pool:
         found = dict(zip(todo, pool.map(lambda k: probe(client, groups[k]), todo)))
     problems = []
     for k, xs in groups.items():

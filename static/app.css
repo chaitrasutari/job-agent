@@ -35,7 +35,7 @@ h1{font-size:1.25rem;font-weight:700;color:var(--ink);margin:0}h2{font-size:1em;
 .form-control:focus,.form-select:focus{border-color:var(--good);box-shadow:0 1px 0 var(--good);color:var(--ink)}textarea.form-control{border:1px solid var(--line);padding:.4rem .6rem}textarea.form-control:focus{box-shadow:none}
 .form-control[type=file]::file-selector-button{background:none!important;color:var(--good);border:0;padding:.35rem 1rem .35rem 0;margin:0 .5rem 0 0}
 label.l,.l{display:block;margin:1rem 0 .1rem;color:var(--text)}input[type=checkbox],input[type=radio]{accent-color:var(--good);margin-right:.35rem}
-.setnav{display:flex;flex-wrap:wrap;gap:0 1.5rem}.setnav a{color:var(--mut);line-height:2.25rem;text-decoration:none;text-transform:lowercase}.setnav a:hover{color:var(--ink)}
+.setnav{display:flex;flex-wrap:wrap;gap:0 1.5rem}.setnav a{color:var(--mut);line-height:2.25rem;text-decoration:none;text-transform:lowercase}.setnav a:hover,.setnav a[aria-current]{color:var(--ink)}
 .fact{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:.6rem;align-items:start;padding:.3rem 0}.fact.kid{margin-left:1.6rem}.fact .g{display:grid;grid-template-columns:2fr 2fr 1.4fr 1fr 1fr;gap:.8rem}
 /* charts */
 .bars{display:flex;align-items:flex-end;gap:2px;height:150px;border-bottom:1px solid var(--field);max-width:720px}.bars .c{flex:1;height:100%;display:flex;align-items:flex-end;justify-content:center;position:relative}

@@ -1,5 +1,6 @@
 """Real Chromium against the practice site."""
 import threading
+import time
 from datetime import timedelta
 from unittest import mock
 
@@ -263,3 +264,22 @@ class Unblocking(Case):
             self.assertFalse(web.allowed(url), url)
         self.assertTrue(web.allowed("https://jobs.lever.co/acme/1/apply"))
         self.assertEqual(VisaAnswer.objects.count(), 1)
+
+
+class FindOnly(Case):
+    def test_finds_and_filters_without_ai_or_applying(self):
+        from agent.models import AICall
+        before = AICall.objects.count()
+        self.assertEqual(self.client.post("/control/find/").url, "/log/")
+        for _ in range(100):
+            if Activity.objects.filter(stage="filter", state="done").exists() and not pipeline.finding.locked():
+                break
+            time.sleep(0.05)
+        kept = Job.objects.filter(status="new")
+        self.assertGreater(kept.count(), 3)
+        self.assertEqual(Job.objects.get(external_id="sales").status, "skipped")
+        self.assertEqual((AICall.objects.count(), Application.objects.count(), RECEIVED), (before, 0, []))
+        self.assertIsNone(Config.load().last_search)
+        self.assertContains(self.client.get("/funnel/?show=kept"), "Kept, not scored yet", count=kept.count())
+        self.cfg(target_titles="")
+        self.assertEqual(self.client.post("/control/find/").status_code, 400)

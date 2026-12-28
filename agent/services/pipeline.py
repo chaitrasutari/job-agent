@@ -1,5 +1,6 @@
 """Moves one application through the steps, and guards the one step that cannot be undone."""
 import logging
+import threading
 import time
 from contextlib import contextmanager
 from datetime import timedelta
@@ -55,23 +56,49 @@ def set_status(app, status, kind="", reason="", pending=None):
 
 # ---- finding and scoring -------------------------------------------------
 
+def filter_new(cfg):
+    """Skip new jobs that miss the user's filters. Returns the ones kept, newest first."""
+    kept, fresh = [], list(Job.objects.filter(status=Job.Status.NEW).order_by("-posted_at", "-id"))
+    if fresh:
+        with activity.doing("filter") as line:
+            for job in fresh:
+                if reason := hard_filter(job, cfg):
+                    job.status, job.skip_reason = Job.Status.SKIPPED, reason[:300]
+                else:
+                    kept.append(job)
+                job.save(update_fields=["status", "skip_reason", "sponsorship", "sponsorship_note"])
+            line.text = f"{len(fresh)} checked, {len(kept)} kept"
+    return kept
+
+
+finding = threading.Lock()
+
+
+def find_only():
+    """Search and filter, nothing else: no AI, no queue, no application. Returns False if a search is already running."""
+    if not finding.acquire(blocking=False):
+        return False
+    try:
+        _, problems = discover()
+        filter_new(Config.load())
+        # The agent still does its own first search, which also scores what was kept.
+        Config.objects.filter(pk=1).update(last_search=None, notice="\n".join(problems)[:2000])
+    except Exception as e:
+        log.exception("The search stopped")
+        Config.objects.filter(pk=1).update(notice=f"The search stopped: {e}"[:2000])
+    finally:
+        finding.release()
+    return True
+
+
 def search_and_score():
     new, problems = discover()
     cfg = Config.load()
     facts = writing.confirmed_facts()
     if not facts:
         return new, 0, problems + ["Confirm your resume facts before jobs can be scored."]
-    scored, left = 0, []
-    if fresh := list(Job.objects.filter(status=Job.Status.NEW).order_by("-posted_at", "-id")):
-        with activity.doing("filter") as line:
-            for job in fresh:
-                if reason := hard_filter(job, cfg):
-                    job.status, job.skip_reason = Job.Status.SKIPPED, reason[:300]
-                    job.save()
-                else:
-                    left.append(job)
-            line.text = f"{len(fresh)} checked, {len(left)} kept"
-    for job in left:
+    scored = 0
+    for job in filter_new(cfg):
         if scored >= cfg.score_batch:
             break
         try:
