@@ -59,7 +59,7 @@ class DryRun(Case):
         # Blocked before paying to write anything.
         for key in ("legal", "germany", "captcha"):
             self.assertFalse(self.app(key).ai_calls.filter(step__in=["resume", "letter"]).exists())
-        self.assertEqual(Job.objects.get(external_id="sales").skip_reason, "Title is not one of your target roles")
+        self.assertFalse(Job.objects.filter(external_id="sales").exists())  # not one of the target roles
         self.assertIn("Fit score", Job.objects.get(external_id="ml").skip_reason)
         a = self.app("greenhouse")
         text = PdfReader(a.resume_file).pages[0].extract_text()
@@ -277,7 +277,7 @@ class FindOnly(Case):
             time.sleep(0.05)
         kept = Job.objects.filter(status="new")
         self.assertGreater(kept.count(), 3)
-        self.assertEqual(Job.objects.get(external_id="sales").status, "skipped")
+        self.assertFalse(Job.objects.filter(external_id="sales").exists())
         self.assertEqual((AICall.objects.count(), Application.objects.count(), RECEIVED), (before, 0, []))
         self.assertIsNone(Config.load().last_search)
         self.assertContains(self.client.get("/funnel/?show=kept"), "Kept, not scored yet", count=kept.count())

@@ -5,3 +5,5 @@
 - htmx 2.0.11, Zero-Clause BSD. `static/vendor/htmx.min.js`
 
 No code was copied from other job application projects. These gave useful ideas: job-application-agent, jobnavigator, pyrite and career-ops (MIT), and ApplyPilot (AGPL). The list of jobs was first inspired by foorilla.com.
+
+The company names in `agent/boards.txt` were gathered from job links in public lists by SimplifyJobs and Jobright on GitHub, then checked against each job system.

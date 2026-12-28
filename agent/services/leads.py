@@ -180,7 +180,7 @@ def probe(client, leads):
                 continue
             # The job's own text (or Greenhouse's company name) must name the company: "Software Engineer" exists everywhere.
             if any(_plain(r["title"]) in titles and (sponsorship.key(r["company"]) == base and source == "greenhouse"
-                   or base in re.sub(r"[\W_]+", "", r["description"].lower())) for r in rows):
+                   or base in re.sub(r"[\W_]+", "", feeds.text_of(r).lower())) for r in rows):
                 # Many boards are looked up at once, so keep full texts only for the jobs that were asked for.
                 return source, slug, [r if _plain(r["title"]) in titles else {k: v for k, v in r.items() if k != "description"} for r in rows]
     return "", "", []
@@ -192,11 +192,11 @@ def trace(client, cfg, leads, source, via):
         if not feeds.basic_filter(x.as_job(source), cfg):
             groups[sponsorship.key(x.company)].append(x)
     saved = {b.key: b for b in CompanyBoard.objects.filter(key__in=groups, checked_at__gte=timezone.now() - RECHECK)}
-    known = {feeds.parse_board(line) for line in cfg.lines(cfg.boards)}
+    known = {feeds.parse_board(line) for line in cfg.lines(cfg.boards) + (feeds.ALL_BOARDS if cfg.all_companies else [])}
     # Companies already known to sponsor are looked up first.
     likely = lambda k: not sponsorship.assess(groups[k][0].as_job(source), cfg)[0]
     todo = sorted((k for k in groups if k and k not in saved), key=likely)[:LOOKUPS]
-    with ThreadPoolExecutor(4) as pool:
+    with ThreadPoolExecutor(3) as pool:
         found = dict(zip(todo, pool.map(lambda k: probe(client, groups[k]), todo)))
     problems = []
     for k, xs in groups.items():

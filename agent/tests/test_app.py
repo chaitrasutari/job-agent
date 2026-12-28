@@ -256,10 +256,44 @@ class Feeds(TestCase):
             if "dead" in r.url.path:
                 return httpx.Response(404)
             return httpx.Response(200, json={"jobs": [{"id": 1, "title": "Engineer", "location": {"name": "Berlin"}, "content": "&lt;p&gt;Hi &amp;amp; bye&lt;/p&gt;"}]})
-        Config.objects.create(pk=1, use_jobright=False, boards="greenhouse:dead\ngreenhouse:acme")
+        Config.objects.create(pk=1, all_companies=False, use_jobright=False, boards="greenhouse:dead\ngreenhouse:acme")
         client = httpx.Client(transport=httpx.MockTransport(handler))
         with mock.patch("httpx.Client", return_value=client):
             new, problems = feeds.discover()
         self.assertEqual((new, len(problems)), (1, 1))
         j = Job.objects.get()
         self.assertEqual((j.country, j.description), ("DE", "Hi & bye"))
+
+    def test_other_roles_are_counted_but_not_saved(self):
+        jobs = [{"id": i, "title": t, "location": {"name": "Austin, TX"}, "content": "x"} for i, t in enumerate(["Data Engineer", "Chef", "Barista"])]
+        Config.objects.create(pk=1, all_companies=False, use_jobright=False, boards="greenhouse:acme", target_titles="data engineer")
+        client = lambda **kw: real(transport=httpx.MockTransport(lambda r: httpx.Response(200, json={"jobs": jobs})))
+        real = httpx.Client
+        with mock.patch("httpx.Client", client):
+            self.assertEqual(feeds.discover(), (1, []))
+            self.assertEqual(Activity.objects.get().text, "1 of 1 companies: 3 open jobs, 1 match your roles and places, 1 new")
+            jobs.pop(0)
+            feeds.discover()
+        self.assertEqual(Job.objects.get().status, "closed")
+
+    def test_all_companies(self):
+        self.assertGreater(len(feeds.ALL_BOARDS), 1500)
+        self.assertEqual([":".join(feeds.parse_board(x)) for x in feeds.ALL_BOARDS], feeds.ALL_BOARDS)
+        asked = []
+
+        def reply(r):
+            asked.append(r.url.path)
+            if "/dead/" in r.url.path:
+                return httpx.Response(404)
+            job = {"id": 1, "title": "Data Engineer " + "x" * 900, "location": {"name": "Austin, TX"}}
+            return httpx.Response(200, json={**job, "content": "Text"} if r.url.path.endswith("/1") else {"jobs": [job]})
+        real = httpx.Client
+        Config.objects.create(pk=1, use_jobright=False, target_titles="data engineer")
+        with mock.patch.object(feeds, "ALL_BOARDS", ["greenhouse:acme", "greenhouse:dead"]), \
+                mock.patch("httpx.Client", lambda **kw: real(transport=httpx.MockTransport(reply))):
+            self.assertEqual(feeds.discover(), (1, []))
+            self.assertIn("1 companies did not answer", Activity.objects.first().text)
+            feeds.discover()  # a known job's text is not fetched or lost
+            self.assertEqual((sum(p.endswith("/1") for p in asked), Job.objects.get().description), (1, "Text"))
+            self.client.post("/settings/filters/", {"target_titles": "chef", "jobright_lists": ""})
+        self.assertFalse(Config.load().all_companies)

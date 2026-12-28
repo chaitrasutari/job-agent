@@ -17,6 +17,7 @@ def set_up_user():
     Fact.objects.update(confirmed=True)
     VisaAnswer.objects.create(country="US", authorized=True, needs_now=False, needs_future=False)
     cfg = Config.load()
+    cfg.all_companies = False
     cfg.target_titles, cfg.boards, cfg.paused, cfg.use_jobright = "engineer", "demo:practice", False, False
     cfg.save()
     return Profile.load()

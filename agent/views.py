@@ -273,7 +273,7 @@ FILTERS = [("target_titles", "Target roles", "One per line. A job title must con
            ("exclude_titles", "Skip titles containing", "One per line, such as intern or manager."),
            ("locations", "Locations", "One per line. Leave empty for anywhere."),
            ("blocked_companies", "Companies to avoid", "One per line."),
-           ("boards", "Company job boards", "One per line: a Greenhouse, Lever or Ashby careers link, or greenhouse:company."),
+           ("boards", "More company job boards", "Only for companies missing from the built-in list. One per line: a Greenhouse, Lever or Ashby careers link, or greenhouse:company."),
            ("sponsor_companies", "Companies you know sponsor visas", "One per line. Counts as past sponsorship."),
            ("jobright_lists", "Jobright lists", "One per line: list names from github.com/jobright-ai, such as 2026-Software-Engineer-New-Grad.")]
 LINKS = [("github", "GitHub"), ("linkedin", "LinkedIn"), ("website", "Website")]
@@ -297,6 +297,7 @@ def settings_page(request, error="", status=200):
         "categories": SavedAnswer.CATEGORIES, "contact": [(k, l, getattr(p, k)) for k, l in CONTACT],
         "limits": [(k, l, a, b, getattr(cfg, k)) for k, l, a, b in LIMITS],
         "filters": [(k, l, h, getattr(cfg, k)) for k, l, h in FILTERS],
+        "n_companies": len(feeds.ALL_BOARDS),
         "models": [(k, l, getattr(cfg, k)) for k, l in MODELS], "model_choices": MODEL_CHOICES,
         "ready_count": Application.objects.filter(status=S.READY).count()}, status=status)
 
@@ -424,13 +425,14 @@ def _save_filters(request, d):
     for line in cfg.lines(cfg.boards):
         feeds.parse_board(line)
     cfg.min_salary = int(d["min_salary"].replace(",", "")) if d.get("min_salary") else None
+    cfg.all_companies = "all_companies" in d
     cfg.remote_ok, cfg.use_jobright, cfg.use_foorilla = ("remote_ok" in d), ("use_jobright" in d), ("use_foorilla" in d)
     if d.get("sponsor_filter") in dict(Config.SPONSOR_FILTERS):
         cfg.sponsor_filter = d["sponsor_filter"]
     if bad := next((x for x in cfg.lines(cfg.jobright_lists) if not re.fullmatch(r"[\w.-]+", x)), None):
         raise ValueError(f"'{bad}' is not a Jobright list name.")
     cfg.last_search = None  # search again with the new filters
-    cfg.save(update_fields=[k for k, *_ in FILTERS] + ["min_salary", "remote_ok", "last_search", "use_jobright", "use_foorilla", "sponsor_filter"])
+    cfg.save(update_fields=[k for k, *_ in FILTERS] + ["min_salary", "remote_ok", "last_search", "all_companies", "use_jobright", "use_foorilla", "sponsor_filter"])
     # Free filters are run again on jobs they skipped; jobs the AI already scored keep their score.
     Job.objects.filter(status="skipped", fit_score__isnull=True).update(status="new", skip_reason="")
     pipeline.filter_new(cfg)
@@ -473,7 +475,7 @@ def control(request, action):
         cfg.update(paused=False, notice="")
     elif action == "find":
         c = cfg.get()
-        if not c.lines(c.target_titles) or not (c.lines(c.boards) or c.use_jobright):
+        if not c.lines(c.target_titles) or not (c.lines(c.boards) or c.all_companies or c.use_jobright):
             return settings_page(request, error="Before searching, add your target roles and at least one job board or Jobright under Job filters.", status=400)
         if not activity.now():
             threading.Thread(target=_find, daemon=True).start()

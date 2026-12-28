@@ -2,7 +2,7 @@
 
 Finds jobs on company career pages, scores them against your resume, writes a custom resume and cover letter for each one, checks every line against your confirmed facts, fills in the application form, and sends it once you allow it. The dashboard shows every application, its cost, and anything that needs you.
 
-It searches Jobright, foorilla and the company boards you list, and keeps only jobs with a sign of visa sponsorship. It fills in Greenhouse, Lever and Ashby forms; other jobs are listed for you to apply to yourself. LinkedIn and Indeed are left out because their terms forbid automated applications.
+It searches Jobright, foorilla and about 1,800 company job boards, and keeps only jobs with a sign of visa sponsorship. It fills in Greenhouse, Lever and Ashby forms; other jobs are listed for you to apply to yourself. LinkedIn and Indeed are left out because their terms forbid automated applications.
 
 ## Start
 
@@ -27,7 +27,7 @@ When you are happy with the results in **Queue**, turn on live mode in Settings.
 |---|---|
 | Jobright | The job lists it publishes at github.com/jobright-ai. The daily ones cover new graduate and intern roles. Its H1B list was last updated in May 2026, so it is used only to tell which companies have sponsored before |
 | foorilla | Its API, with `FOORILLA_API_KEY` in `.env`. Full access needs its PRO+ plan ($96 a month in December 2026). Its terms forbid bots on the website itself. Its data is licensed CC BY-SA 4.0 |
-| Company boards | Greenhouse, Lever and Ashby boards you add |
+| Company boards | About 1,800 companies on Greenhouse, Lever and Ashby (`agent/boards.txt`), plus any you add |
 
 For each job found, the agent looks for the same job on the company's own Greenhouse, Lever or Ashby board.
 
@@ -52,7 +52,7 @@ ALLOW_DEMO_SITE=1
 docker compose --profile practice up --build
 ```
 
-Upload `demo_site/sample_resume.txt`, set the target role to `engineer`, turn off Jobright, and add `demo:practice` as the job board. Links to practice pages only open inside Docker. Use a separate copy of the project for this, so practice records do not mix with real ones.
+Upload `demo_site/sample_resume.txt`, set the target role to `engineer`, turn off **All companies** and Jobright, and add `demo:practice` as the job board. Links to practice pages only open inside Docker. Use a separate copy of the project for this, so practice records do not mix with real ones.
 
 ### Without Docker
 

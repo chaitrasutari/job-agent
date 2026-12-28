@@ -35,6 +35,7 @@ class Config(Singleton):
                        ("stated", "The post itself offers it"), ("any", "Show all jobs, even without sponsorship")]
     sponsor_filter = models.CharField(max_length=10, choices=SPONSOR_FILTERS, default="history")
     sponsor_companies = models.TextField(blank=True, default="", help_text="Companies you know sponsor visas.")
+    all_companies = models.BooleanField(default=True, help_text="Search every company in boards.txt.")
     use_jobright = models.BooleanField(default=True)
     jobright_lists = models.TextField(blank=True, default="\n".join(
         f"2026-{x}-New-Grad" for x in ("Software-Engineer", "Data-Analysis", "Product-Management")))
@@ -270,6 +271,7 @@ class Activity(models.Model):
     thinking = models.TextField(blank=True)
     seconds = models.FloatField(default=0)
     created_at = models.DateTimeField(default=timezone.now, db_index=True)
+    seen_at = models.DateTimeField(auto_now=True)  # last sign of life while running
 
     class Meta:
         ordering = ["-id"]

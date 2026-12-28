@@ -58,16 +58,16 @@ def set_status(app, status, kind="", reason="", pending=None):
 
 def filter_new(cfg):
     """Skip new jobs that miss the user's filters. Returns the ones kept, newest first."""
-    kept, fresh = [], list(Job.objects.filter(status=Job.Status.NEW).order_by("-posted_at", "-id"))
-    if fresh:
+    kept, fresh = [], Job.objects.filter(status=Job.Status.NEW).order_by("-posted_at", "-id")
+    if n := fresh.count():
         with activity.doing("filter") as line:
-            for job in fresh:
+            for job in fresh.iterator(chunk_size=200):
                 if reason := hard_filter(job, cfg):
                     job.status, job.skip_reason = Job.Status.SKIPPED, reason[:300]
                 else:
                     kept.append(job)
                 job.save(update_fields=["status", "skip_reason", "sponsorship", "sponsorship_note"])
-            line.text = f"{len(fresh)} checked, {len(kept)} kept"
+            line.text = f"{n:,} checked, {len(kept):,} kept"
     return kept
 
 
@@ -407,6 +407,6 @@ def ready_to_run():
         out.append("Answer the two visa questions")
     if not cfg.lines(cfg.target_titles):
         out.append("Add your target roles")
-    if not (cfg.lines(cfg.boards) or cfg.use_jobright or cfg.use_foorilla and settings.FOORILLA_API_KEY):
+    if not (cfg.lines(cfg.boards) or cfg.all_companies or cfg.use_jobright or cfg.use_foorilla and settings.FOORILLA_API_KEY):
         out.append("Add company job boards or turn on Jobright")
     return out

@@ -77,9 +77,9 @@ def doing(stage, text="", job=None, application=None, sent=""):
 
 
 def show(row):
-    """Put a half-written AI answer on the page."""
+    """Put progress, or a half-written AI answer, on the page."""
     try:
-        Activity.objects.filter(pk=row.pk).update(thinking=row.thinking.replace("\x00", ""), got=row.got.replace("\x00", ""))
+        Activity.objects.filter(pk=row.pk).update(seen_at=timezone.now(), text=row.text, thinking=row.thinking.replace("\x00", ""), got=row.got.replace("\x00", ""))
         if is_worker:
             Config.objects.filter(pk=1).update(heartbeat=timezone.now())
     except Exception:
@@ -102,7 +102,7 @@ def purge():
 def now():
     """What is happening right now: stage, job and start time, or None."""
     recent = timezone.now() - STALE
-    running = list(Activity.objects.filter(state="running", created_at__gte=recent).select_related("job").order_by("-id")[:20])
+    running = list(Activity.objects.filter(state="running", seen_at__gte=recent).select_related("job").order_by("-id")[:20])
     row = next((r for r in running if r.stage != "read_resume"), None)
     if not row:  # between two steps of the same job
         app = Application.objects.filter(status__in=[S.WORKING, S.SUBMITTING], claimed_at__gte=recent).order_by("-claimed_at").first()
@@ -157,7 +157,7 @@ def chat():
     fresh = timezone.now() - STALE
     for r in rows:
         r.what, r.asked = STAGES.get(r.stage, {"name": r.stage}), ASKED.get(r.stage, "")
-        r.answer, r.live = readable(r.got), r.state == "running" and r.created_at > fresh
+        r.answer, r.live = readable(r.got), r.state == "running" and r.seen_at > fresh
     return rows
 
 
