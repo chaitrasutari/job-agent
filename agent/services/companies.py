@@ -92,7 +92,10 @@ def add(client, lines, via):
 
 
 def refresh(client, cfg):
-    if not (cfg.all_companies and cfg.find_companies) or cfg.companies_checked and cfg.companies_checked > timezone.now() - EVERY:
+    if not (cfg.all_companies and cfg.find_companies):
+        return []
+    if cfg.companies_checked and cfg.companies_checked > timezone.now() - EVERY:
+        activity.note("companies", f"Skipped: already done, next on {timezone.localtime(cfg.companies_checked + EVERY):%B %-d}")
         return []
     checked = timezone.now()
     with activity.doing("companies", "Reading public job lists") as line:

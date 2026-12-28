@@ -117,7 +117,7 @@ def now():
 def idle(cfg, alive, missing):
     """Why nothing is happening."""
     if not settings.AGENT_HERE:
-        return "Agent off. Once it runs, this shows the stage and the job it is working on."
+        return "Idle. Find jobs now runs every step under Find jobs. The steps after that need the agent, which is off on this server."
     if missing:
         return "Waiting for setup: " + ", ".join(m[0].lower() + m[1:] for m in missing) + "."
     if cfg.paused:

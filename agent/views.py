@@ -202,7 +202,7 @@ def log(request, pk=None):
     else:
         activity.purge()
     return render(request, "agent/log.html", {"page": "log", "line": line, "clock": timezone.now().timestamp(),
-                                              "budget": Config.load().search_budget, **_live(request), **_chat()})
+                                              "batch": Config.load().score_batch, **_live(request), **_chat()})
 
 
 def log_live(request):
@@ -463,7 +463,7 @@ def _save_limits(request, d):
 
 def _find():
     try:
-        pipeline.find_only()
+        pipeline.find_jobs()
     finally:
         close_old_connections()
 

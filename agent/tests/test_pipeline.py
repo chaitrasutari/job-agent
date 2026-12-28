@@ -9,7 +9,7 @@ from django.test import TransactionTestCase
 from django.utils import timezone
 from pypdf import PdfReader
 
-from agent.models import Activity, Application, Config, Job, VisaAnswer
+from agent.models import Activity, Application, Config, Fact, Job, VisaAnswer
 from agent.services import browser as web
 from agent.services import demo_llm, pipeline, schemas
 from demo_site.server import RECEIVED
@@ -267,20 +267,22 @@ class Unblocking(Case):
 
 
 class FindOnly(Case):
-    def test_finds_and_filters_without_scoring_or_applying(self):
-        from agent.models import AICall
-        calls = lambda: AICall.objects.exclude(step="titles").count()  # only job titles may be read
-        before = calls()
+    def test_finds_scores_and_queues_without_applying(self):
+        self.cfg(score_batch=3)
         self.assertEqual(self.client.post("/control/find/").url, "/log/")
         for _ in range(100):
-            if Activity.objects.filter(stage="filter", state="done").exists() and not pipeline.finding.locked():
+            if Activity.objects.filter(stage="queue").exists() and not pipeline.finding.locked():
                 break
             time.sleep(0.05)
         kept = Job.objects.filter(status="new")
-        self.assertGreater(kept.count(), 3)
+        self.assertEqual(Job.objects.exclude(fit_score=None).count(), 3)
+        self.assertRegex(Activity.objects.filter(stage="score").first().text, r"3 scored, \d good matches. \d+ wait for the next search")
         self.assertFalse(Job.objects.filter(external_id="sales").exists())
-        self.assertEqual((calls(), Application.objects.count(), RECEIVED), (before, 0, []))
-        self.assertIsNone(Config.load().last_search)
+        self.assertGreater(Application.objects.count(), 0)
+        self.assertEqual((set(Application.objects.values_list("status", "step")), RECEIVED), ({("queued", "")}, []))  # nothing prepared or sent
         self.assertContains(self.client.get("/funnel/?show=kept"), "Kept, not scored yet", count=kept.count())
+        Fact.objects.update(confirmed=False)
+        pipeline.find_jobs()
+        self.assertIn("confirm your resume facts", Activity.objects.filter(stage="score").first().text)
         self.cfg(target_titles="")
         self.assertEqual(self.client.post("/control/find/").status_code, 400)

@@ -75,15 +75,14 @@ def filter_new(cfg):
 finding = threading.Lock()
 
 
-def find_only():
-    """Search and filter, nothing else: no scoring, no queue, no application. Returns False if a search is already running."""
+def find_jobs():
+    """Search, filter, score and queue. No application is prepared or sent here. Returns False if a search is already running."""
     if not finding.acquire(blocking=False):
         return False
     try:
-        _, problems = discover()
-        filter_new(Config.load())
-        # The agent still does its own first search, which also scores what was kept.
-        Config.objects.filter(pk=1).update(last_search=None, notice="\n".join(problems)[:2000])
+        _, _, problems = search_and_score()
+        queue_matches()
+        Config.objects.filter(pk=1).update(notice="\n".join(problems)[:2000])
     except Exception as e:
         log.exception("The search stopped")
         Config.objects.filter(pk=1).update(notice=f"The search stopped: {e}"[:2000])
@@ -95,21 +94,25 @@ def find_only():
 def search_and_score():
     new, problems = discover()
     cfg = Config.load()
-    facts = writing.confirmed_facts()
+    kept, facts = filter_new(cfg), writing.confirmed_facts()
     if not facts:
+        activity.note("score", "Not scored: confirm your resume facts in Settings first", state="stopped")
         return new, 0, problems + ["Confirm your resume facts before jobs can be scored."]
-    scored = 0
-    for job in filter_new(cfg):
+    scored = good = 0
+    for job in kept:
         if scored >= cfg.score_batch:
             break
         try:
-            writing.score_job(job, facts)
+            good += writing.score_job(job, facts) >= cfg.min_score
         except AIUnavailable:
             raise
         except AIError as e:
             log.warning("Could not score %s: %s", job, e)
             continue
         scored += 1
+    if kept:
+        left = len(kept) - scored
+        activity.note("score", f"{scored} scored, {good} good matches" + (f". {left:,} wait for the next search" if left else ""))
     return new, scored, problems
 
 
