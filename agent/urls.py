@@ -11,6 +11,7 @@ urlpatterns = [
     path("needs-you/", v.needs, name="needs"),
     path("log/", v.log, name="log"),
     path("log/live/", v.log_live, name="log_live"),
+    path("log/chat/", v.log_chat, name="log_chat"),
     path("log/<int:pk>/", v.log, name="log_line"),
     path("costs/", v.costs, name="costs"),
     path("funnel/", v.funnel, name="funnel"),

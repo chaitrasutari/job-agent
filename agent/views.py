@@ -165,6 +165,20 @@ def step_shot(request, pk):
 
 # ---- live log ------------------------------------------------------------
 
+def _chat():
+    calls = activity.chat()
+    body = render_to_string("agent/_chat.html", {"calls": calls})
+    return {"chat": body, "chat_version": hashlib.sha256(body.encode()).hexdigest()[:16], "talking": any(c.live for c in calls)}
+
+
+def log_chat(request):
+    """Asked every second by the open page, so the AI's words show up as it writes them."""
+    chat = _chat()
+    if request.GET.get("v") == chat["chat_version"]:
+        return HttpResponse(status=204)
+    return render(request, "agent/_chat_box.html", {**chat, "oob": True})
+
+
 def _live(request):
     lines = list(Activity.objects.select_related("job", "call").defer("sent", "got", "thinking")[:100])
     for x in lines:
@@ -185,7 +199,7 @@ def log(request, pk=None):
             return render(request, "agent/_log_line.html", {"line": line})
     else:
         activity.purge()
-    return render(request, "agent/log.html", {"page": "log", "line": line, "clock": timezone.now().timestamp(), **_live(request)})
+    return render(request, "agent/log.html", {"page": "log", "line": line, "clock": timezone.now().timestamp(), **_live(request), **_chat()})
 
 
 def log_live(request):

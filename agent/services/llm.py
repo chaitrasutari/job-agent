@@ -1,5 +1,6 @@
 """One door to the AI: every call is costed, logged and held under the spending limit."""
 import logging
+import time
 from decimal import Decimal
 
 from django.conf import settings
@@ -33,6 +34,10 @@ class AIError(Exception):
 
 class AIUnavailable(AIError):
     """Key, billing or connection problem: stop the worker, do not blame the job."""
+
+
+class Interrupted(AIUnavailable):
+    """The connection broke during an answer."""
 
 
 class SpendLimitReached(AIUnavailable):
@@ -70,20 +75,73 @@ def ask(step, system, user, schema, *, model, context=None, application=None, jo
             line.got, line.text = result.model_dump_json(indent=2), SUMMARY[step](result)
         return result
     # Schema and JSON failures can succeed on a second try; the SDK does not retry them.
+    # The same goes for a connection that breaks during an answer.
     for attempt in (1, 2):
-        with _line(step, system, user, application, job) as line:
-            result, why = _call(step, system, user, schema, model, application, job, effort, line)
-            line.text = SUMMARY[step](result) if result is not None else f"No usable answer: {why}"
-            if result is None:
-                line.state = "failed"
+        try:
+            result, why = _attempt(step, system, user, schema, model, application, job, effort)
+        except Interrupted as e:
+            if attempt == 2:
+                raise
+            result, why = None, str(e)
         if result is not None:
             return result
         log.warning("AI step %s attempt %s failed: %s", step, attempt, why)
     raise AIError(f"No usable AI answer for step '{step}': {why}")
 
 
+def _attempt(step, system, user, schema, model, application, job, effort):
+    with _line(step, system, user, application, job) as line:
+        result, why = _call(step, system, user, schema, model, application, job, effort, line)
+        line.text = SUMMARY[step](result) if result is not None else f"No usable answer: {why}"
+        if result is None:
+            line.state = "failed"
+    return result, why
+
+
 def _line(step, system, user, application, job):
     return activity.doing(activity.AI_STAGE[step], job=job, application=application, sent=f"{system}\n\n{user}")
+
+
+def _copy(message, line):
+    line.thinking = "\n\n".join(b.thinking for b in message.content if b.type == "thinking" and b.thinking)
+    line.got = "\n\n".join(b.text for b in message.content if b.type == "text")
+
+
+def _bill(row, message, at_least=0):
+    u = message.usage
+    usage = {"in": u.input_tokens or 0, "out": max(u.output_tokens or 0, at_least),
+             "read": u.cache_read_input_tokens or 0, "write": u.cache_creation_input_tokens or 0}
+    row.model = message.model
+    row.tokens_in, row.tokens_out = usage["in"] + usage["write"], usage["out"]
+    row.tokens_cached = usage["read"]
+    row.cost = price(message.model, usage)
+
+
+def _follow(stream, row, line):
+    """Copy the answer into the log about twice a second while it is written. Returns the finished message."""
+    import anthropic
+    import httpx2  # what the SDK uses underneath
+    shown = 0
+    try:
+        for _ in stream:
+            if time.monotonic() - shown > 0.5:
+                _copy(stream.current_message_snapshot, line)
+                activity.show(line)
+                shown = time.monotonic()
+        r = stream.get_final_message()
+    except (anthropic.AnthropicError, httpx2.HTTPError, AssertionError) as e:
+        try:
+            part = stream.current_message_snapshot
+        except AssertionError:
+            part = None
+        if part:  # it was paid for, so it counts towards the limit; the exact output count never arrived
+            _copy(part, line)
+            _bill(row, part, at_least=len(line.thinking + line.got) // 3)
+            row.save()
+            line.call = row
+        raise Interrupted(f"The connection to Claude broke during an answer: {e or 'no answer arrived'}") from e
+    _copy(r, line)
+    return r
 
 
 def _call(step, system, user, schema, model, application, job, effort, line):
@@ -95,14 +153,15 @@ def _call(step, system, user, schema, model, application, job, effort, line):
     row = AICall(step=step, model=model, application=application, job=job, ok=False)
     try:
         client = anthropic.Anthropic(timeout=300.0)
-        # create() + our own validation, so tokens are still logged when the JSON is bad.
-        r = client.beta.messages.create(
-            model=model, max_tokens=16000, system=system,
-            messages=[{"role": "user", "content": user}],
-            thinking={"type": "adaptive", "display": "summarized"},  # the summary goes to the log
-            output_config={"effort": effort, "format": {
-                "type": "json_schema", "schema": anthropic.transform_schema(schema)}},
-            **kwargs)
+        # Streamed so the log can show the words as they arrive. We validate the JSON ourselves, so tokens are logged even when it is bad.
+        with client.beta.messages.stream(
+                model=model, max_tokens=16000, system=system,
+                messages=[{"role": "user", "content": user}],
+                thinking={"type": "adaptive", "display": "summarized"},  # the summary goes to the log
+                output_config={"effort": effort, "format": {
+                    "type": "json_schema", "schema": anthropic.transform_schema(schema)}},
+                **kwargs) as stream:
+            r = _follow(stream, row, line)
     except (anthropic.AuthenticationError, anthropic.PermissionDeniedError, anthropic.PaymentRequiredError) as e:
         raise AIUnavailable(f"Claude API refused the key or billing: {e}") from e
     except anthropic.BadRequestError as e:
@@ -117,16 +176,8 @@ def _call(step, system, user, schema, model, application, job, effort, line):
         if "authentication" not in str(e):
             raise
         raise AIUnavailable("No Claude API key is set. Add ANTHROPIC_API_KEY, restart, and try again.") from e
-    u = r.usage
-    usage = {"in": u.input_tokens or 0, "out": u.output_tokens or 0,
-             "read": u.cache_read_input_tokens or 0, "write": u.cache_creation_input_tokens or 0}
-    row.model = r.model
-    row.tokens_in, row.tokens_out = usage["in"] + usage["write"], usage["out"]
-    row.tokens_cached = usage["read"]
-    row.cost = price(r.model, usage)
+    _bill(row, r)
     line.call = row
-    line.thinking = "\n\n".join(b.thinking for b in r.content if b.type == "thinking" and b.thinking)
-    line.got = "\n\n".join(b.text for b in r.content if b.type == "text")
     result, why = None, f"stopped with {r.stop_reason}"
     if r.stop_reason == "end_turn":
         text = next((b.text for b in reversed(r.content) if b.type == "text"), "")

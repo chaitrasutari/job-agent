@@ -82,7 +82,7 @@ class Pages(TestCase):
             self.assertIn("Writing the cover letter</b> for <b>Data &lt;b&gt;Engineer</b>, Acme", body)
             marks = {r["key"]: r["mark"] for g in activity.flow(activity.now()) for r in g["rows"]}
             self.assertEqual((marks["write_resume"], marks["write_letter"], marks["fact_check"], marks["search"]), ("done", "now", "", ""))
-            v = body.split("?v=")[1].split('"')[0]
+            v = body.split("log/live/?v=")[1].split('"')[0]
             self.assertEqual(self.client.get(f"/log/live/?v={v}").status_code, 204)
         self.assertContains(self.client.get(f"/log/live/?v={v}"), 'id="lines" hx-swap-oob="true"')
         self.assertEqual(activity.now()["stage"], "write_letter")  # between two steps, the job is still shown
@@ -128,6 +128,27 @@ class Pages(TestCase):
         self.assertEqual((f.found_in_resume, f.confirmed), (False, False))
 
 
+class Stream:
+    """Stands in for the SDK's stream: some events, then the message, or a broken connection."""
+
+    def __init__(self, message, error=None):
+        self.current_message_snapshot, self.error = message, error
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def __iter__(self):
+        yield "event"
+        if self.error:
+            raise self.error
+
+    def get_final_message(self):
+        return self.current_message_snapshot
+
+
 @override_settings(LLM_PROVIDER="claude")
 class AI(TestCase):
     """The Claude client, with the network replaced."""
@@ -139,8 +160,8 @@ class AI(TestCase):
 
     def ask(self, *replies):
         with mock.patch("anthropic.Anthropic") as c:
-            c.return_value.beta.messages.create.side_effect = replies
-            self.create = c.return_value.beta.messages.create
+            self.create = c.return_value.beta.messages.stream
+            self.create.side_effect = [Stream(r) for r in replies]
             return llm.ask("score", "s", "u", JobScore, model="claude-opus-5-6")
 
     GOOD = json.dumps({"score": 80, "reasons": [], "gaps": []})
@@ -162,6 +183,31 @@ class AI(TestCase):
         self.assertEqual((good.call.cost, bad.state, bad.got), (Decimal("0.081"), "failed", "{oops"))
         self.assertEqual(self.create.call_args.kwargs["thinking"], {"type": "adaptive", "display": "summarized"})
 
+    def test_half_an_answer_shows_while_it_is_written(self):
+        seen = []
+        real = activity.show
+
+        def show(line):
+            real(line)
+            seen.append(self.client.get("/log/").content.decode())
+
+        with mock.patch.object(activity, "show", show):
+            self.ask(self.reply('{"score": 80, "reasons": ["Uses <Pyth'), self.reply(self.GOOD))
+        self.assertIn("score: 80\nreasons:\n  - Uses &lt;Pyth<i class", seen[0])
+        self.assertIn("writing now", seen[0])
+        v = self.client.get("/log/chat/").content.decode().split("?v=")[1].split('"')[0]
+        self.assertEqual(self.client.get(f"/log/chat/?v={v}").status_code, 204)
+
+    def test_broken_connection_is_paid_for_and_retried_once(self):
+        import httpx2
+        cut = lambda: Stream(self.reply("half an answer"), httpx2.RemoteProtocolError("cut"))
+        with mock.patch("anthropic.Anthropic") as c:
+            c.return_value.beta.messages.stream.side_effect = [cut(), Stream(self.reply(self.GOOD)), cut(), cut()]
+            self.assertEqual(llm.ask("score", "s", "u", JobScore, model="claude-opus-5-6").score, 80)
+            with self.assertRaises(llm.AIUnavailable):
+                llm.ask("score", "s", "u", JobScore, model="claude-opus-5-6")
+        self.assertEqual(AICall.objects.filter(cost__gt=0).count(), 4)
+
     def test_bad_answers_are_paid_for_and_retried_once(self):
         self.assertEqual(self.ask(self.reply("{oops"), self.reply(self.GOOD)).score, 80)
         self.assertEqual(AICall.objects.count(), 2)
@@ -182,7 +228,7 @@ class AI(TestCase):
 
     def test_missing_key_is_explained(self):
         with mock.patch("anthropic.Anthropic") as c:
-            c.return_value.beta.messages.create.side_effect = TypeError("Could not resolve authentication method.")
+            c.return_value.beta.messages.stream.side_effect = TypeError("Could not resolve authentication method.")
             r = self.client.post("/settings/resume/", {"resume": SAMPLE.open("rb")})
         self.assertContains(r, "No Claude API key is set", status_code=400)
 

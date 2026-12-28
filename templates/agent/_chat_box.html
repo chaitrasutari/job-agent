@@ -1,0 +1,2 @@
+<div id="chat" hx-get="{% url 'log_chat' %}?v={{ chat_version }}" hx-trigger="every 1s [!document.hidden]" hx-swap="outerHTML">{{ chat }}</div>
+{% if oob %}{% include "agent/_chat_state.html" %}{% endif %}

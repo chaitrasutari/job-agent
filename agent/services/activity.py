@@ -7,7 +7,10 @@ from contextlib import contextmanager
 from datetime import timedelta
 
 from django.conf import settings
+from django.db.models.functions import Length
 from django.utils import timezone
+
+from pydantic_core import from_json
 
 from agent.models import Activity, Application, Config
 
@@ -73,6 +76,16 @@ def doing(stage, text="", job=None, application=None, sent=""):
         _save(row)
 
 
+def show(row):
+    """Put a half-written AI answer on the page."""
+    try:
+        Activity.objects.filter(pk=row.pk).update(thinking=row.thinking.replace("\x00", ""), got=row.got.replace("\x00", ""))
+        if is_worker:
+            Config.objects.filter(pk=1).update(heartbeat=timezone.now())
+    except Exception:
+        log.exception("Could not write to the activity log")
+
+
 def note(stage, text, state="done", job=None, application=None):
     _save(Activity(stage=stage, text=text, state=state, job=job or (application.job if application else None), application=application))
 
@@ -126,4 +139,53 @@ def flow(current):
         out.append({"name": group, "rows": [
             {"key": k, "name": name, "about": about, "mark": "now" if i == at else "done" if i < at else "",
              "n": waiting.get(k)} for i, (k, name, about, _) in enumerate(rows)]})
+    return out
+
+
+# ---- the AI chat ---------------------------------------------------------
+
+ASKED = {"score": "How well does this job fit my facts?", "write_resume": "Write a resume for this job, using only my facts.",
+         "write_letter": "Write the cover letter and answer the form's open questions.",
+         "check_form": "Which of my saved answers do these questions ask for?", "read_resume": "Read this resume and list its facts."}
+IDS = ("fact_ids", "skill_ids", "experience_id")
+
+
+def chat():
+    """The latest AI conversations, oldest first, with a half-written answer shown as far as it got."""
+    rows = list(Activity.objects.exclude(sent="").annotate(size=Length("sent")).defer("sent").select_related("job", "call")[:8])[::-1]
+    fresh = timezone.now() - STALE
+    for r in rows:
+        r.what, r.asked = STAGES.get(r.stage, {"name": r.stage}), ASKED.get(r.stage, "")
+        r.answer, r.live = readable(r.got), r.state == "running" and r.created_at > fresh
+    return rows
+
+
+def readable(text):
+    """The AI answers in JSON. Turn it, finished or not, into plain lines."""
+    try:
+        data = from_json(text, allow_partial="trailing-strings")
+    except ValueError:
+        return text
+    return "\n".join(_lines(data)) if isinstance(data, dict) else text
+
+
+def _lines(d):
+    out = []
+    for key, v in d.items():
+        name = key.replace("_", " ")
+        if key in IDS or v in ("", [], {}, None):
+            continue
+        if isinstance(v, dict):
+            v = [v]
+        if not isinstance(v, list):
+            out.append(f"{name}: {v}")
+            continue
+        out.append(f"{name}:")
+        for x in v:
+            if not isinstance(x, dict):
+                out.append(f"  - {x}")
+            elif "text" in x:
+                out.append(f"  - {x['text']}" + (f" ({x['kind']})" if x.get("kind") else ""))
+            else:
+                out += [f"  {y}" for y in _lines(x)]
     return out

@@ -22,7 +22,7 @@
   {% if has_password %}<form method="post" action="{% url 'sign_out' %}">{% csrf_token %}<button class="linkbtn">Sign out</button></form>{% endif %}</footer>
 <script>
 document.addEventListener('click',e=>{const r=e.target.closest('.jobs tbody tr');if(!r)return;const a=r.querySelector('a');if(!e.target.closest('a'))return a.click();if(!e.ctrlKey&&!e.metaKey)document.querySelectorAll('.jobs a').forEach(x=>x.setAttribute('aria-current',x===a))});
-document.addEventListener('htmx:afterSwap',e=>{if(e.target.id==='pane'&&e.detail.requestConfig.elt.matches('a')){e.target.scrollIntoView({block:e.target.closest('.side')&&innerWidth>1000?'nearest':'start'});e.target.focus({preventScroll:true})}});
+document.addEventListener('htmx:afterSwap',e=>{if(e.target.id==='pane'&&e.detail.requestConfig.elt.matches('a')){e.target.scrollIntoView();e.target.focus({preventScroll:true})}});
 document.getElementById('ask').addEventListener('submit',e=>{e.preventDefault();const box=document.getElementById('ask-in'),t=box.value.trim().toLowerCase(),out=document.getElementById('ask-out');if(!t)return;
   const pages=[...document.querySelectorAll('.top nav a')],p=pages.find(a=>a.firstChild.textContent.trim().toLowerCase().startsWith(t));
   if(p)location.href=p.href;else if(t.startsWith('find '))location.href='{% url 'funnel' %}?q='+encodeURIComponent(t.slice(5).trim())+'#jobs';
