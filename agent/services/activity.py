@@ -23,7 +23,9 @@ is_worker = False  # set by the worker, so long steps also count as a sign of li
 # The whole flow in order: key, name, what it does, and how it reads while running.
 FLOW = [
     ("Find jobs", [
+        ("companies", "companies", "Once a week, looks for companies missing from the list", "Looking for new companies"),
         ("search", "search", "Looks for new posts on your job boards and lists", "Searching for jobs"),
+        ("titles", "read titles", "AI picks out job titles related to your roles", "Reading job titles"),
         ("filter", "filter", "Drops jobs that miss your roles, places or visa rule", "Filtering jobs"),
         ("score", "score", "AI rates how well each job fits you, 0 to 100", "Scoring the fit"),
         ("queue", "queue", "Good matches join the queue, best fit first", "Adding jobs to the queue"),
@@ -42,7 +44,7 @@ FLOW = [
 ]
 STAGES = {key: {"group": g, "name": name, "doing": doing} for g, rows in FLOW for key, name, _, doing in rows}
 STAGES["read_resume"] = {"group": "", "name": "read resume", "doing": "Reading your resume"}
-AI_STAGE = {"score": "score", "resume": "write_resume", "letter": "write_letter", "match": "check_form", "parse_resume": "read_resume"}
+AI_STAGE = {"titles": "titles", "score": "score", "resume": "write_resume", "letter": "write_letter", "match": "check_form", "parse_resume": "read_resume"}
 
 
 def _save(row):
@@ -79,7 +81,7 @@ def doing(stage, text="", job=None, application=None, sent=""):
 def show(row):
     """Put progress, or a half-written AI answer, on the page."""
     try:
-        Activity.objects.filter(pk=row.pk).update(seen_at=timezone.now(), text=row.text, thinking=row.thinking.replace("\x00", ""), got=row.got.replace("\x00", ""))
+        Activity.objects.filter(pk=row.pk).update(seen_at=timezone.now(), text=row.text, sent=row.sent.replace("\x00", ""), thinking=row.thinking.replace("\x00", ""), got=row.got.replace("\x00", ""))
         if is_worker:
             Config.objects.filter(pk=1).update(heartbeat=timezone.now())
     except Exception:
@@ -130,7 +132,7 @@ def idle(cfg, alive, missing):
 def flow(current):
     """The flow with each stage marked done, now or blank. Marks cover the current group only."""
     count = lambda *s: Application.objects.filter(status__in=s).count()
-    kept = 0 if current and current["stage"] in ("search", "filter") else Job.objects.filter(status__in=["new", "matched"]).count()
+    kept = 0 if current and current["stage"] in ("companies", "search", "titles", "filter") else Job.objects.filter(status__in=["new", "matched"]).count()
     waiting = {"filter": (kept, "kept", ""), "queue": (count(S.QUEUED), "in queue", ""), "review": (count(S.READY), "for you", "warn"),
                "submit": (count(S.APPROVED), "approved", "")}
     out = []
@@ -145,7 +147,8 @@ def flow(current):
 
 # ---- the AI chat ---------------------------------------------------------
 
-ASKED = {"score": "How well does this job fit my facts?", "write_resume": "Write a resume for this job, using only my facts.",
+ASKED = {"titles": "Which of these job titles are the same kind of work as my roles?", "companies": "Search the web for companies hiring for my roles.",
+         "score": "How well does this job fit my facts?", "write_resume": "Write a resume for this job, using only my facts.",
          "write_letter": "Write the cover letter and answer the form's open questions.",
          "check_form": "Which of my saved answers do these questions ask for?", "read_resume": "Read this resume and list its facts."}
 IDS = ("fact_ids", "skill_ids", "experience_id")

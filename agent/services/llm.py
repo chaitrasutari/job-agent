@@ -1,13 +1,15 @@
 """One door to the AI: every call is costed, logged and held under the spending limit."""
+import json
 import logging
 import time
+from contextlib import contextmanager, nullcontext
 from decimal import Decimal
 
 from django.conf import settings
 from django.db.models import Sum
 from pydantic import ValidationError
 
-from agent.models import AICall, Config
+from agent.models import Activity, AICall, Config
 
 from . import activity
 
@@ -25,6 +27,7 @@ PRICES = {
     "claude-sonnet-5-5": ("2", "10", "0.10", "2.50"),
     "claude-sonnet-5": ("2", "10", "0.20", "2.50"),
 }
+SEARCH_PRICE = Decimal("0.01")  # one web search
 MODEL_CHOICES = ["claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5"]
 
 
@@ -55,6 +58,7 @@ def price(model, usage):
 
 # How each result reads in the log.
 SUMMARY = {
+    "titles": lambda r: f"{len(r.yes)} related titles",
     "score": lambda r: f"Fit {r.score}",
     "resume": lambda r: f"Draft written, covers {sum(bool(x.fact_ids) for x in r.requirements)} of {len(r.requirements)} requirements",
     "letter": lambda r: "Cover letter written" + (f", {len(r.answers)} questions answered" if r.answers else ""),
@@ -63,13 +67,18 @@ SUMMARY = {
 }
 
 
-def ask(step, system, user, schema, *, model, context=None, application=None, job=None, effort="medium"):
+def _within_limit():
     limit = Config.load().spend_limit
     if total_spend() >= limit:
         raise SpendLimitReached(f"AI spending limit of ${limit} reached. Raise it in Settings to continue.")
+
+
+def ask(step, system, user, schema, *, model, context=None, application=None, job=None, effort="medium", think=True, quiet=False):
+    """`quiet` leaves the log to the caller, for steps made of many small calls."""
+    _within_limit()
     if settings.LLM_PROVIDER == "demo":
         from . import demo_llm
-        with _line(step, system, user, application, job) as line:
+        with _line(step, system, user, application, job, quiet) as line:
             result = demo_llm.answer(step, context or {})
             line.call = AICall.objects.create(step=step, model="demo", application=application, job=job)
             line.got, line.text = result.model_dump_json(indent=2), SUMMARY[step](result)
@@ -78,7 +87,7 @@ def ask(step, system, user, schema, *, model, context=None, application=None, jo
     # The same goes for a connection that breaks during an answer.
     for attempt in (1, 2):
         try:
-            result, why = _attempt(step, system, user, schema, model, application, job, effort)
+            result, why = _attempt(step, system, user, schema, model, application, job, effort, think, quiet)
         except Interrupted as e:
             if attempt == 2:
                 raise
@@ -89,16 +98,18 @@ def ask(step, system, user, schema, *, model, context=None, application=None, jo
     raise AIError(f"No usable AI answer for step '{step}': {why}")
 
 
-def _attempt(step, system, user, schema, model, application, job, effort):
-    with _line(step, system, user, application, job) as line:
-        result, why = _call(step, system, user, schema, model, application, job, effort, line)
+def _attempt(step, system, user, schema, model, application, job, effort, think, quiet):
+    with _line(step, system, user, application, job, quiet) as line:
+        result, why = _call(step, system, user, schema, model, application, job, effort, think, line)
         line.text = SUMMARY[step](result) if result is not None else f"No usable answer: {why}"
         if result is None:
             line.state = "failed"
     return result, why
 
 
-def _line(step, system, user, application, job):
+def _line(step, system, user, application, job, quiet=False):
+    if quiet:
+        return nullcontext(Activity(stage=activity.AI_STAGE[step]))
     return activity.doing(activity.AI_STAGE[step], job=job, application=application, sent=f"{system}\n\n{user}")
 
 
@@ -144,24 +155,12 @@ def _follow(stream, row, line):
     return r
 
 
-def _call(step, system, user, schema, model, application, job, effort, line):
+@contextmanager
+def _errors():
+    """Say what went wrong in words the user can act on."""
     import anthropic
-
-    kwargs = {}
-    if not model.startswith("claude-haiku"):  # Haiku has no server-side fallback
-        kwargs = {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}
-    row = AICall(step=step, model=model, application=application, job=job, ok=False)
     try:
-        client = anthropic.Anthropic(timeout=300.0)
-        # Streamed so the log can show the words as they arrive. We validate the JSON ourselves, so tokens are logged even when it is bad.
-        with client.beta.messages.stream(
-                model=model, max_tokens=16000, system=system,
-                messages=[{"role": "user", "content": user}],
-                thinking={"type": "adaptive", "display": "summarized"},  # the summary goes to the log
-                output_config={"effort": effort, "format": {
-                    "type": "json_schema", "schema": anthropic.transform_schema(schema)}},
-                **kwargs) as stream:
-            r = _follow(stream, row, line)
+        yield
     except (anthropic.AuthenticationError, anthropic.PermissionDeniedError, anthropic.PaymentRequiredError) as e:
         raise AIUnavailable(f"Claude API refused the key or billing: {e}") from e
     except anthropic.BadRequestError as e:
@@ -176,6 +175,27 @@ def _call(step, system, user, schema, model, application, job, effort, line):
         if "authentication" not in str(e):
             raise
         raise AIUnavailable("No Claude API key is set. Add ANTHROPIC_API_KEY, restart, and try again.") from e
+
+
+def _call(step, system, user, schema, model, application, job, effort, think, line):
+    import anthropic
+
+    kwargs = {}
+    if not model.startswith("claude-haiku"):  # Haiku has no server-side fallback
+        kwargs = {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}
+    row = AICall(step=step, model=model, application=application, job=job, ok=False)
+    with _errors():
+        client = anthropic.Anthropic(timeout=300.0)
+        # Streamed so the log can show the words as they arrive. We validate the JSON ourselves, so tokens are logged even when it is bad.
+        with client.beta.messages.stream(
+                model=model, max_tokens=16000, system=system,
+                messages=[{"role": "user", "content": user}],
+                # The summary goes to the log.
+                thinking={"type": "adaptive", "display": "summarized"} if think else {"type": "disabled"},
+                output_config={"effort": effort, "format": {
+                    "type": "json_schema", "schema": anthropic.transform_schema(schema)}},
+                **kwargs) as stream:
+            r = _follow(stream, row, line)
     _bill(row, r)
     line.call = row
     result, why = None, f"stopped with {r.stop_reason}"
@@ -188,3 +208,35 @@ def _call(step, system, user, schema, model, application, job, effort, line):
     row.ok = result is not None
     row.save()
     return result, why
+
+
+def search_web(step, system, user, line, *, model, searches, sites):
+    """Let the AI search the web. Returns the addresses it was shown; what it writes about them is not used."""
+    import anthropic
+    _within_limit()
+    if settings.LLM_PROVIDER == "demo":
+        return []
+    line.sent = f"{system}\n\n{user}"
+    activity.show(line)
+    row = AICall(step=step, model=model, ok=False)
+    tool = {"type": "web_search_20250305", "name": "web_search", "max_uses": searches}
+    with _errors():
+        ask_with = lambda **kw: anthropic.Anthropic(timeout=300.0).messages.create(
+            model=model, max_tokens=4000, system=system, messages=[{"role": "user", "content": user}],
+            thinking={"type": "disabled"}, output_config={"effort": "low"}, tools=[tool | kw])
+        try:
+            r = ask_with(allowed_domains=sites)
+        except anthropic.BadRequestError as e:
+            if "domain" not in str(e):
+                raise
+            r = ask_with()  # a site that does not allow the search tool fails the whole request; the prompt still names them
+    _bill(row, r)
+    if r.usage.server_tool_use:
+        row.cost += SEARCH_PRICE * r.usage.server_tool_use.web_search_requests
+    row.ok = True
+    row.save()
+    line.call = row
+    asked = [b.input.get("query", "") for b in r.content if b.type == "server_tool_use"]
+    found = [x.url for b in r.content if b.type == "web_search_tool_result" and isinstance(b.content, list) for x in b.content]
+    line.got = json.dumps({"searches": asked, "links": len(found)})
+    return found

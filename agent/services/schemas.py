@@ -37,6 +37,11 @@ class ParsedResume(BaseModel):
     certifications: list[str]
 
 
+class TitlePicks(BaseModel):
+    yes: list[int]
+    maybe: list[int]
+
+
 class JobScore(BaseModel):
     score: int
     reasons: list[str]

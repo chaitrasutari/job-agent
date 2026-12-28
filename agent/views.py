@@ -201,7 +201,8 @@ def log(request, pk=None):
             return render(request, "agent/_log_line.html", {"line": line})
     else:
         activity.purge()
-    return render(request, "agent/log.html", {"page": "log", "line": line, "clock": timezone.now().timestamp(), **_live(request), **_chat()})
+    return render(request, "agent/log.html", {"page": "log", "line": line, "clock": timezone.now().timestamp(),
+                                              "budget": Config.load().search_budget, **_live(request), **_chat()})
 
 
 def log_live(request):
@@ -269,7 +270,7 @@ def funnel(request):
 LIMITS = [("daily_limit", "Applications per day", 1, 10), ("cooldown_days", "Days between applications to one company", 0, 365),
           ("min_score", "Lowest fit score to apply", 0, 100), ("score_batch", "Most jobs scored per search", 1, 500),
           ("search_hours", "Hours between searches", 1, 168)]
-FILTERS = [("target_titles", "Target roles", "One per line. A job title must contain one of these."),
+FILTERS = [("target_titles", "Target roles", "One per line. With the AI off for titles, a job title must contain one of these."),
            ("exclude_titles", "Skip titles containing", "One per line, such as intern or manager."),
            ("locations", "Locations", "One per line. Leave empty for anywhere."),
            ("blocked_companies", "Companies to avoid", "One per line."),
@@ -297,7 +298,7 @@ def settings_page(request, error="", status=200):
         "categories": SavedAnswer.CATEGORIES, "contact": [(k, l, getattr(p, k)) for k, l in CONTACT],
         "limits": [(k, l, a, b, getattr(cfg, k)) for k, l, a, b in LIMITS],
         "filters": [(k, l, h, getattr(cfg, k)) for k, l, h in FILTERS],
-        "n_companies": len(feeds.ALL_BOARDS),
+        "n_companies": len(feeds.all_boards(Config(all_companies=True))),
         "models": [(k, l, getattr(cfg, k)) for k, l in MODELS], "model_choices": MODEL_CHOICES,
         "ready_count": Application.objects.filter(status=S.READY).count()}, status=status)
 
@@ -425,14 +426,17 @@ def _save_filters(request, d):
     for line in cfg.lines(cfg.boards):
         feeds.parse_board(line)
     cfg.min_salary = int(d["min_salary"].replace(",", "")) if d.get("min_salary") else None
-    cfg.all_companies = "all_companies" in d
+    cfg.all_companies, cfg.find_companies, cfg.related_titles = ("all_companies" in d), ("find_companies" in d), ("related_titles" in d)
+    cfg.search_budget = Decimal(d.get("search_budget") or cfg.search_budget)
+    if not cfg.search_budget.is_finite() or not 0 <= cfg.search_budget < 1000:
+        raise ValueError("The daily limit for AI in job search must be between 0 and 1000.")
     cfg.remote_ok, cfg.use_jobright, cfg.use_foorilla = ("remote_ok" in d), ("use_jobright" in d), ("use_foorilla" in d)
     if d.get("sponsor_filter") in dict(Config.SPONSOR_FILTERS):
         cfg.sponsor_filter = d["sponsor_filter"]
     if bad := next((x for x in cfg.lines(cfg.jobright_lists) if not re.fullmatch(r"[\w.-]+", x)), None):
         raise ValueError(f"'{bad}' is not a Jobright list name.")
     cfg.last_search = None  # search again with the new filters
-    cfg.save(update_fields=[k for k, *_ in FILTERS] + ["min_salary", "remote_ok", "last_search", "all_companies", "use_jobright", "use_foorilla", "sponsor_filter"])
+    cfg.save(update_fields=[k for k, *_ in FILTERS] + ["min_salary", "remote_ok", "last_search", "all_companies", "find_companies", "related_titles", "search_budget", "use_jobright", "use_foorilla", "sponsor_filter"])
     # Free filters are run again on jobs they skipped; jobs the AI already scored keep their score.
     Job.objects.filter(status="skipped", fit_score__isnull=True).update(status="new", skip_reason="")
     pipeline.filter_new(cfg)

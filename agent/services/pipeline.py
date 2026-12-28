@@ -15,7 +15,7 @@ from agent.models import Application, Config, Fact, Job, StepLog
 from . import activity
 from . import answers as qa
 from . import browser as web
-from . import documents, sponsorship, writing
+from . import documents, sponsorship, titles, writing
 from .feeds import discover, hard_filter
 from .llm import AIError, AIUnavailable
 
@@ -57,7 +57,7 @@ def set_status(app, status, kind="", reason="", pending=None):
 # ---- finding and scoring -------------------------------------------------
 
 def filter_new(cfg):
-    """Skip new jobs that miss the user's filters. Returns the ones kept, newest first."""
+    """Skip new jobs that miss the user's filters. Returns the ones kept, target roles first, then newest."""
     kept, fresh = [], Job.objects.filter(status=Job.Status.NEW).order_by("-posted_at", "-id")
     if n := fresh.count():
         with activity.doing("filter") as line:
@@ -68,14 +68,15 @@ def filter_new(cfg):
                     kept.append(job)
                 job.save(update_fields=["status", "skip_reason", "sponsorship", "sponsorship_note"])
             line.text = f"{n:,} checked, {len(kept):,} kept"
-    return kept
+    # Scoring costs more than searching, so titles the user wrote go before related ones.
+    return sorted(kept, key=lambda j: not titles.exact(j.title, cfg))
 
 
 finding = threading.Lock()
 
 
 def find_only():
-    """Search and filter, nothing else: no AI, no queue, no application. Returns False if a search is already running."""
+    """Search and filter, nothing else: no scoring, no queue, no application. Returns False if a search is already running."""
     if not finding.acquire(blocking=False):
         return False
     try:

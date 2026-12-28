@@ -91,7 +91,7 @@ class Sponsorship(TestCase):
 
 class Sources(TestCase):
     def setUp(self):
-        Config.objects.create(pk=1, all_companies=False, target_titles="engineer", jobright_lists="My-List")
+        Config.objects.create(pk=1, all_companies=False, related_titles=False, target_titles="engineer", jobright_lists="My-List")
         self.calls = []
 
     def run_search(self, boards=None, **extra):

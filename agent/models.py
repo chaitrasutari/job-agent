@@ -36,6 +36,10 @@ class Config(Singleton):
     sponsor_filter = models.CharField(max_length=10, choices=SPONSOR_FILTERS, default="history")
     sponsor_companies = models.TextField(blank=True, default="", help_text="Companies you know sponsor visas.")
     all_companies = models.BooleanField(default=True, help_text="Search every company in boards.txt.")
+    find_companies = models.BooleanField(default=True, help_text="Look for companies missing from boards.txt once a week.")
+    companies_checked = models.DateTimeField(null=True, blank=True)
+    related_titles = models.BooleanField(default=True, help_text="AI reads job titles that do not contain a target role.")
+    search_budget = models.DecimalField(max_digits=6, decimal_places=2, default=Decimal("0.25"), help_text="AI spending on job search per day.")
     use_jobright = models.BooleanField(default=True)
     jobright_lists = models.TextField(blank=True, default="\n".join(
         f"2026-{x}-New-Grad" for x in ("Software-Engineer", "Data-Analysis", "Product-Management")))
@@ -180,6 +184,24 @@ class CompanyBoard(models.Model):
     source = models.CharField(max_length=20, blank=True)
     board = models.CharField(max_length=100, blank=True)
     checked_at = models.DateTimeField(default=timezone.now)
+
+
+class Board(models.Model):
+    """A company job board found after boards.txt was made. Dead ones are kept so they are not checked again."""
+    line = models.CharField(max_length=120, unique=True)       # greenhouse:acme
+    live = models.BooleanField(default=True)
+    via = models.CharField(max_length=20, blank=True)
+    found_at = models.DateTimeField(default=timezone.now)
+
+
+class TitleMatch(models.Model):
+    """What the AI said about one job title, for one set of target roles."""
+    roles = models.CharField(max_length=12)
+    title = models.CharField(max_length=210)
+    verdict = models.CharField(max_length=5)                   # yes, maybe or no
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["roles", "title"], name="one_verdict_per_title")]
 
 
 class Application(models.Model):

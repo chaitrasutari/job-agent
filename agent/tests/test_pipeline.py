@@ -267,9 +267,10 @@ class Unblocking(Case):
 
 
 class FindOnly(Case):
-    def test_finds_and_filters_without_ai_or_applying(self):
+    def test_finds_and_filters_without_scoring_or_applying(self):
         from agent.models import AICall
-        before = AICall.objects.count()
+        calls = lambda: AICall.objects.exclude(step="titles").count()  # only job titles may be read
+        before = calls()
         self.assertEqual(self.client.post("/control/find/").url, "/log/")
         for _ in range(100):
             if Activity.objects.filter(stage="filter", state="done").exists() and not pipeline.finding.locked():
@@ -278,7 +279,7 @@ class FindOnly(Case):
         kept = Job.objects.filter(status="new")
         self.assertGreater(kept.count(), 3)
         self.assertFalse(Job.objects.filter(external_id="sales").exists())
-        self.assertEqual((AICall.objects.count(), Application.objects.count(), RECEIVED), (before, 0, []))
+        self.assertEqual((calls(), Application.objects.count(), RECEIVED), (before, 0, []))
         self.assertIsNone(Config.load().last_search)
         self.assertContains(self.client.get("/funnel/?show=kept"), "Kept, not scored yet", count=kept.count())
         self.cfg(target_titles="")

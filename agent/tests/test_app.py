@@ -256,7 +256,7 @@ class Feeds(TestCase):
             if "dead" in r.url.path:
                 return httpx.Response(404)
             return httpx.Response(200, json={"jobs": [{"id": 1, "title": "Engineer", "location": {"name": "Berlin"}, "content": "&lt;p&gt;Hi &amp;amp; bye&lt;/p&gt;"}]})
-        Config.objects.create(pk=1, all_companies=False, use_jobright=False, boards="greenhouse:dead\ngreenhouse:acme")
+        Config.objects.create(pk=1, all_companies=False, related_titles=False, use_jobright=False, boards="greenhouse:dead\ngreenhouse:acme")
         client = httpx.Client(transport=httpx.MockTransport(handler))
         with mock.patch("httpx.Client", return_value=client):
             new, problems = feeds.discover()
@@ -266,7 +266,7 @@ class Feeds(TestCase):
 
     def test_other_roles_are_counted_but_not_saved(self):
         jobs = [{"id": i, "title": t, "location": {"name": "Austin, TX"}, "content": "x"} for i, t in enumerate(["Data Engineer", "Chef", "Barista"])]
-        Config.objects.create(pk=1, all_companies=False, use_jobright=False, boards="greenhouse:acme", target_titles="data engineer")
+        Config.objects.create(pk=1, all_companies=False, related_titles=False, use_jobright=False, boards="greenhouse:acme", target_titles="data engineer")
         client = lambda **kw: real(transport=httpx.MockTransport(lambda r: httpx.Response(200, json={"jobs": jobs})))
         real = httpx.Client
         with mock.patch("httpx.Client", client):
@@ -288,7 +288,7 @@ class Feeds(TestCase):
             job = {"id": 1, "title": "Data Engineer " + "x" * 900, "location": {"name": "Austin, TX"}}
             return httpx.Response(200, json={**job, "content": "Text"} if r.url.path.endswith("/1") else {"jobs": [job]})
         real = httpx.Client
-        Config.objects.create(pk=1, use_jobright=False, target_titles="data engineer")
+        Config.objects.create(pk=1, related_titles=False, find_companies=False, use_jobright=False, target_titles="data engineer")
         with mock.patch.object(feeds, "ALL_BOARDS", ["greenhouse:acme", "greenhouse:dead"]), \
                 mock.patch("httpx.Client", lambda **kw: real(transport=httpx.MockTransport(reply))):
             self.assertEqual(feeds.discover(), (1, []))

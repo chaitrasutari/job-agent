@@ -2,7 +2,7 @@
 {% block title %}Log | Job agent{% endblock %}
 {% block main %}<section class="chat" aria-label="Live output from the AI"><div class="bar"><b>claude, live</b>{% include "agent/_chat_state.html" %}</div><div class="feed" id="feed" tabindex="0" role="region" aria-label="AI messages">{% include "agent/_chat_box.html" %}</div></section>
 <div class="cmd">watch agent</div>
-<form method="post" action="{% url 'control' 'find' %}" class="mb-3">{% csrf_token %}<button class="btn btn-primary" onclick="setTimeout(()=>{this.disabled=true;this.textContent='Searching'})">Find jobs now</button><span class="m">Searches and filters only. No AI cost, and nothing is applied to.</span></form>
+<form method="post" action="{% url 'control' 'find' %}" class="mb-3">{% csrf_token %}<button class="btn btn-primary" onclick="setTimeout(()=>{this.disabled=true;this.textContent='Searching'})">Find jobs now</button><span class="m">Searches and filters only. Nothing is applied to. AI may spend up to ${{ budget }} a day on it.</span></form>
 {% include "agent/_live_box.html" %}
 <div class="cmd">log</div><div class="scroll" tabindex="0" role="region" aria-label="Log lines"><div id="lines">{{ lines }}</div></div>
 <section class="pane" id="pane" tabindex="-1">{% if line %}{% include "agent/_log_line.html" %}{% endif %}</section>

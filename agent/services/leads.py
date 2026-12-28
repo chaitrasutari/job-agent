@@ -16,7 +16,7 @@ from django.utils.dateparse import parse_date, parse_datetime
 
 from agent.models import CompanyBoard, Job
 
-from . import activity, feeds, sponsorship
+from . import activity, feeds, sponsorship, titles
 from .places import country_of
 
 RAW = "https://raw.githubusercontent.com/jobright-ai/{}/HEAD/README.md"
@@ -145,7 +145,7 @@ def foorilla(client, cfg):
             by_board.setdefault(feeds.parse_board(x.url), []).append(x)
         except ValueError:
             rest.append(x)
-    problems = []
+    problems = _read_titles(leads.values(), cfg, "foorilla")
     for (source, board), found in by_board.items():
         found = [x for x in found if not feeds.basic_filter(x.as_job("foorilla"), cfg)]
         if not found or source not in feeds.SOURCES:
@@ -186,19 +186,24 @@ def probe(client, leads):
     return "", "", []
 
 
+def _read_titles(leads, cfg, source):
+    """Titles that pass every other filter go to the AI before they are dropped."""
+    return titles.judge([x.title for x in leads if feeds.basic_filter(x.as_job(source), cfg) == feeds.OTHER_ROLE], cfg)
+
+
 def trace(client, cfg, leads, source, via):
+    problems = _read_titles(leads, cfg, source)
     groups = defaultdict(list)
     for x in leads:
         if not feeds.basic_filter(x.as_job(source), cfg):
             groups[sponsorship.key(x.company)].append(x)
     saved = {b.key: b for b in CompanyBoard.objects.filter(key__in=groups, checked_at__gte=timezone.now() - RECHECK)}
-    known = {feeds.parse_board(line) for line in cfg.lines(cfg.boards) + (feeds.ALL_BOARDS if cfg.all_companies else [])}
+    known = {feeds.parse_board(line) for line in feeds.all_boards(cfg)}
     # Companies already known to sponsor are looked up first.
     likely = lambda k: not sponsorship.assess(groups[k][0].as_job(source), cfg)[0]
     todo = sorted((k for k in groups if k and k not in saved), key=likely)[:LOOKUPS]
     with ThreadPoolExecutor(3) as pool:
         found = dict(zip(todo, pool.map(lambda k: probe(client, groups[k]), todo)))
-    problems = []
     for k, xs in groups.items():
         if k in found:
             system, board, rows = found[k]

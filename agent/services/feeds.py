@@ -16,15 +16,16 @@ from django.db import DatabaseError, transaction
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
-from agent.models import Application, Config, Job
+from agent.models import Application, Board, CompanyBoard, Config, Job
 
-from . import activity, sponsorship
+from . import activity, sponsorship, titles
 from .places import country_of
 
 log = logging.getLogger(__name__)
 # Companies whose public boards had open jobs in December 2026, on the job systems the agent can fill in.
 ALL_BOARDS = (Path(__file__).parent.parent / "boards.txt").read_text().splitlines()
 READERS = 4  # boards read at once
+OTHER_ROLE = "Title is not one of your target roles"
 BLOCK = {"p", "div", "li", "br", "h1", "h2", "h3", "h4", "ul", "ol", "tr"}
 
 
@@ -217,13 +218,14 @@ def read_board(client, line, cfg, known=frozenset()):
     source, board = parse_board(line)
     read = {"greenhouse": lambda c, b: greenhouse(c, b, short=True), "demo": demo}.get(source) or SOURCES[source]
     out, rows = [], list(read(client, board))
-    hits = [not basic_filter(_as_job(r), cfg) for r in rows]
-    if source == "greenhouse" and len(rows) < 1500 and sum(h and (source, board, r["external_id"]) not in known for h, r in zip(hits, rows)) > 5:
+    why = [basic_filter(_as_job(r), cfg) for r in rows]
+    if source == "greenhouse" and len(rows) < 1500 and sum(not w and (source, board, r["external_id"]) not in known for w, r in zip(why, rows)) > 5:
         rows = list(greenhouse(client, board))  # one longer list instead of a request for each job
-        hits = [not basic_filter(_as_job(r), cfg) for r in rows]
-    for r, hit in zip(rows, hits):
-        if not hit:
-            out.append({"external_id": r["external_id"], "dropped": True})
+        why = [basic_filter(_as_job(r), cfg) for r in rows]
+    for r, reason in zip(rows, why):
+        if reason:
+            unread = reason == OTHER_ROLE and not titles.verdict(r["title"], cfg)
+            out.append({"external_id": r["external_id"], "dropped": True} | ({"unread": r["title"]} if unread else {}))
         elif (source, board, str(r["external_id"])) in known:
             out.append({k: v for k, v in r.items() if k != "description"})  # its text is saved already
         else:
@@ -252,43 +254,72 @@ def read_boards(client, lines, cfg, known=frozenset()):
             yield waiting.popleft().result()
 
 
+def all_boards(cfg):
+    """The user's own boards, then the built-in list and the companies found since."""
+    lines = cfg.lines(cfg.boards)
+    if cfg.all_companies:
+        lines += ALL_BOARDS
+        lines += Board.objects.filter(live=True).values_list("line", flat=True)
+        lines += [f"{s}:{b}" for s, b in CompanyBoard.objects.exclude(source="").values_list("source", "board")]
+    return list({x.lower(): x for x in reversed(lines)}.values())[::-1]
+
+
+def _sweep(client, boards, cfg, problems, related=False):
+    """Read these boards and save the matching jobs. Returns {title the AI has not read: boards that have it}."""
+    known, own, unread = set(Job.objects.values_list("source", "board", "external_id")), set(cfg.lines(cfg.boards)), {}
+    busy = {k[:2] for k in known}
+    with activity.doing("search", f"0 of {len(boards):,} companies") as row:
+        seen = match = new = quiet = shown = 0
+        for n, (line, got, why) in enumerate(read_boards(client, boards, cfg, known), 1):
+            if got:
+                source, board, rows = got
+                hits = sum("dropped" not in r for r in rows)
+                seen, match = seen + len(rows), match + hits
+                for r in rows:
+                    if "unread" in r:
+                        unread.setdefault(r["unread"], set()).add(line)
+                if hits or (source, board) in busy:
+                    try:
+                        with transaction.atomic():
+                            new += save_rows(source, board, rows)
+                    except DatabaseError as e:  # one odd board must not stop the rest
+                        log.warning("Could not save %s: %s", line, e)
+                        quiet += 1
+            elif line in own:
+                problems.append(f"{line}: {why}")
+            else:
+                log.warning("%s did not answer: %s", line, why)
+                quiet += 1
+            row.text = (f"{n:,} of {len(boards):,} companies with related roles: {new:,} new" if related else
+                        f"{n:,} of {len(boards):,} companies: {seen:,} open jobs, {match:,} match your roles and places, {new:,} new")
+            if time.monotonic() - shown > 1:
+                activity.show(row)
+                shown = time.monotonic()
+        row.text += f". {quiet} companies did not answer" if quiet else ""
+        if len(problems) + quiet == len(boards):
+            row.state = "failed"
+    return unread
+
+
 def discover():
     """Refresh every board and job site. Returns (new job count, problems)."""
-    from . import leads
+    from . import companies, leads
     activity.purge()
-    cfg, problems, before = Config.load(), [], Job.objects.count()
+    cfg, before = Config.load(), Job.objects.count()
     with httpx.Client(timeout=60, headers={"User-Agent": "job-agent-poc"}) as client:
-        own = list(dict.fromkeys(cfg.lines(cfg.boards)))
-        boards = list(dict.fromkeys(own + (ALL_BOARDS if cfg.all_companies else [])))
-        if boards:
-            known = set(Job.objects.values_list("source", "board", "external_id"))
-            busy = {k[:2] for k in known}
-            with activity.doing("search", f"0 of {len(boards):,} companies") as row:
-                seen = match = new = quiet = shown = 0
-                for n, (line, got, why) in enumerate(read_boards(client, boards, cfg, known), 1):
-                    if got:
-                        source, board, rows = got
-                        hits = sum("dropped" not in r for r in rows)
-                        seen, match = seen + len(rows), match + hits
-                        if hits or (source, board) in busy:
-                            try:
-                                with transaction.atomic():
-                                    new += save_rows(source, board, rows)
-                            except DatabaseError as e:  # one odd board must not stop the rest
-                                log.warning("Could not save %s: %s", line, e)
-                                quiet += 1
-                    elif line in own:
-                        problems.append(f"{line}: {why}")
-                    else:
-                        log.warning("%s did not answer: %s", line, why)
-                        quiet += 1
-                    row.text = f"{n:,} of {len(boards):,} companies: {seen:,} open jobs, {match:,} match your roles and places, {new:,} new"
-                    if time.monotonic() - shown > 1:
-                        activity.show(row)
-                        shown = time.monotonic()
-                row.text += f". {quiet} companies did not answer" if quiet else ""
-                if len(problems) + quiet == len(boards):
-                    row.state = "failed"
+        problems = companies.refresh(client, cfg)
+        titles.table(cfg)  # loaded here, before the readers' threads start
+        if boards := all_boards(cfg):
+            dead = []
+            unread = _sweep(client, boards, cfg, dead)
+            problems += dead + titles.judge(unread, cfg)
+            # The boards that turned out to have related roles are read once more, now to keep those jobs.
+            again = {line for title, lines in unread.items() if titles.verdict(title, cfg) == "yes" for line in lines}
+            if again:
+                _sweep(client, [x for x in boards if x in again], cfg, [], related=True)
+            again = [j.pk for j in Job.objects.filter(status=Job.Status.SKIPPED, skip_reason=OTHER_ROLE, fit_score=None).only("title")
+                     if titles.verdict(j.title, cfg) == "yes"]
+            Job.objects.filter(pk__in=again).update(status=Job.Status.NEW, skip_reason="")
         problems += leads.search(client, cfg)
     cfg.last_search = timezone.now()
     cfg.save(update_fields=["last_search"])
@@ -303,14 +334,14 @@ def basic_filter(job, cfg):
         return f"Company on your avoid list: {hit}"
     if hit := has(cfg.lines(cfg.exclude_titles), title):
         return f"Title has an excluded word: {hit}"
-    wanted = cfg.lines(cfg.target_titles)
-    if wanted and not has(wanted, title):
-        return "Title is not one of your target roles"
     places = cfg.lines(cfg.locations)
     if places and not has(places, loc) and not (cfg.remote_ok and job.remote):
         return "Location does not match"
     if cfg.min_salary and job.salary_max and job.salary_max < cfg.min_salary:
         return f"Top salary is below your minimum ({job.salary})"
+    # Last, so that only titles that pass everything else are read by the AI.
+    if cfg.lines(cfg.target_titles) and not titles.exact(title, cfg) and titles.verdict(title, cfg) != "yes":
+        return OTHER_ROLE
     return ""
 
 

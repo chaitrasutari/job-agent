@@ -6,4 +6,4 @@
 
 No code was copied from other job application projects. These gave useful ideas: job-application-agent, jobnavigator, pyrite and career-ops (MIT), and ApplyPilot (AGPL). The list of jobs was first inspired by foorilla.com.
 
-The company names in `agent/boards.txt` were gathered from job links in public lists by SimplifyJobs and Jobright on GitHub, then checked against each job system.
+The company names in `agent/boards.txt` were gathered from job links in public lists by SimplifyJobs, vanshb03, cvrve and Jobright on GitHub, then checked against each job system. The app reads the SimplifyJobs and vanshb03 lists again once a week for new company names.

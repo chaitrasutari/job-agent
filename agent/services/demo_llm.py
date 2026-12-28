@@ -96,3 +96,9 @@ def _letter(ctx):
 def _match(ctx):
     kind = lambda q: "open" if q["kind"] == "textarea" else "unknown"
     return s.QuestionMatches(matches=[s.QuestionMatch(question_key=q["key"], category=kind(q)) for q in ctx["questions"]])
+
+
+def _titles(ctx):
+    """Same last word: 'data engineer' also finds 'analytics engineer'."""
+    last = {r.lower().split()[-1] for r in ctx["roles"].splitlines() if r.strip()}
+    return s.TitlePicks(yes=[i for i, t in enumerate(ctx["titles"], 1) if t.split()[-1] in last], maybe=[])

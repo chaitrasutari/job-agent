@@ -79,9 +79,14 @@ addEventListener('pageshow',show);show()}
 <label class="l" for="f-sp"><b>Visa sponsorship: keep a job only if</b></label><select class="form-select w-auto" name="sponsor_filter" id="f-sp">{% for k, l in cfg.SPONSOR_FILTERS %}<option value="{{ k }}"{% if k == cfg.sponsor_filter %} selected{% endif %}>{{ l }}</option>{% endfor %}</select>
 <div class="hint">A post that says it does not sponsor is always dropped, unless you show all jobs. Past sponsorship is a good sign, not a promise.</div>
 <div class="l mt-3"><b>Where to search</b></div>
-<label class="d-block"><input type="checkbox" name="all_companies"{% if cfg.all_companies %} checked{% endif %}> All companies on the built-in list ({{ n_companies }} company job boards)</label>
+<label class="d-block"><input type="checkbox" name="all_companies"{% if cfg.all_companies %} checked{% endif %}> All companies the agent knows ({{ n_companies }} company job boards)</label>
+<label class="d-block"><input type="checkbox" name="find_companies"{% if cfg.find_companies %} checked{% endif %}> Once a week, look for companies missing from that list: free public job lists, then 5 AI web searches</label>
 <label class="d-block"><input type="checkbox" name="use_jobright"{% if cfg.use_jobright %} checked{% endif %}> Jobright, using the job lists it publishes on GitHub</label>
 <label class="d-block"><input type="checkbox" name="use_foorilla"{% if cfg.use_foorilla %} checked{% endif %}> foorilla, using its API {% if foorilla_key %}<span class="good">API key set</span>{% else %}<span class="warn">Off until FOORILLA_API_KEY is set (needs its PRO+ plan)</span>{% endif %}</label>
+<div class="l mt-3"><b>Related job titles</b></div>
+<label class="d-block"><input type="checkbox" name="related_titles"{% if cfg.related_titles %} checked{% endif %}> Before a job is dropped for its title, AI checks if it is the same kind of work as your target roles</label>
+<label class="l mt-2" for="f-sb">Daily limit for AI in job search, in USD</label><input class="form-control w-auto" name="search_budget" id="f-sb" inputmode="decimal" value="{{ cfg.search_budget }}">
+<div class="hint">Covers titles and web searches, both on the cheapest Claude model. Each title is paid for once, until you change your roles.</div>
 <div class="row mt-2">{% for k, l, h, v in filters %}<div class="col-md-6"><label class="l" for="f-{{ k }}">{{ l }}</label><textarea class="form-control" rows="4" name="{{ k }}" id="f-{{ k }}">{{ v }}</textarea><div class="hint">{{ h }}</div></div>{% endfor %}
 <div class="col-md-6"><label class="l" for="f-ms">Lowest yearly salary</label><input class="form-control" name="min_salary" id="f-ms" inputmode="numeric" value="{{ cfg.min_salary|default_if_none:'' }}"><div class="hint">Compared with the posted number as is, without converting currency. Jobs with no posted salary are kept.</div><label class="mt-3"><input type="checkbox" name="remote_ok"{% if cfg.remote_ok %} checked{% endif %}> Include remote jobs anywhere</label></div></div><button class="btn btn-primary btn-sm mt-3">Save filters</button></form>
 

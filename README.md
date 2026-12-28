@@ -31,6 +31,12 @@ When you are happy with the results in **Queue**, turn on live mode in Settings.
 
 For each job found, the agent looks for the same job on the company's own Greenhouse, Lever or Ashby board.
 
+Once a week the agent also looks for companies missing from that list. It reads public job lists on GitHub, which is free, then makes up to 5 web searches with the cheapest Claude model. A company is added only if its own board answers and has open jobs.
+
+### Related job titles
+
+Before a job is dropped for its title, the cheapest Claude model checks whether it is the same kind of work as your target roles, so "data engineer" also finds "analytics engineer". Only titles that pass your other filters are read, and each is paid for once until you change your roles. This and the web searches share a daily limit, $0.25 unless you change it, under **Settings, Job filters**.
+
 ### Visa sponsorship filter
 
 A job is kept if its post offers sponsorship, or if the company has sponsored before in that country. Posts that say they do not sponsor are dropped before any AI is paid for. Past sponsorship is a good sign, not a promise. You can change this under **Settings, Job filters**.
