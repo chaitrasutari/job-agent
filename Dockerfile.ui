@@ -1,0 +1,9 @@
+# Dashboard only: no Chromium, so it is small and starts fast. The agent needs the main Dockerfile.
+FROM python:3.13-slim
+ENV PYTHONUNBUFFERED=1 RUN_AGENT=0
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+COPY . .
+RUN SECRET_KEY=build python manage.py collectstatic --noinput
+CMD ["sh", "start.sh"]

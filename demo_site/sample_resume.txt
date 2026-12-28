@@ -1,0 +1,25 @@
+Alex Rivera
+San Francisco, CA | alex.rivera@example.com | +1 415 555 0134 | linkedin.com/in/alex-rivera-example
+
+SUMMARY
+Backend engineer who builds payment and data services in Python.
+
+EXPERIENCE
+Senior Software Engineer | Northwind Payments | San Francisco, CA | Mar 2021 - Present
+- Built a payment retry service in Python and PostgreSQL that recovered 12% of failed charges.
+- Cut API response time from 800 ms to 250 ms by adding Redis caching.
+- Led a team of 4 engineers moving 30 services to Docker.
+- Wrote the on-call guide used by 3 teams.
+Software Engineer | Contoso Data | Oakland, CA | Jun 2018 - Feb 2021
+- Built Django reporting tools used by 200 customers.
+- Automated nightly data imports with Airflow, saving 10 hours a week.
+- Added tests that raised coverage from 45% to 80%.
+
+PROJECTS
+- Open-source command line tool in Go for checking CSV files.
+
+SKILLS
+Python, Django, PostgreSQL, Redis, Docker, Airflow, Go, AWS
+
+EDUCATION
+B.S. Computer Science | San Jose State University | 2014 - 2018

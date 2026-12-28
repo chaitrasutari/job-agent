@@ -1,0 +1,10 @@
+{% extends "agent/base.html" %}{% load humanize %}
+{% block title %}Costs | Job agent{% endblock %}
+{% block stats %}{% for k, v in stats %}<span>{{ k }} <b>{{ v }}</b></span>{% endfor %}{% endblock %}
+{% block main %}<section class="pane wide">
+<h1>AI cost per day</h1><div class="m mb-3">Last 14 days. Highest day ${{ peak|floatformat:2 }}.</div>
+<div class="bars">{% for d in days %}<div class="c" tabindex="0" aria-label="{{ d.day|date:'M j' }}, ${{ d.cost|floatformat:2 }}"><i style="height:{{ d.pct|stringformat:'.1f' }}%"></i><span class="tip">{{ d.day|date:"M j" }}: ${{ d.cost|floatformat:2 }}</span></div>{% endfor %}</div>
+<div class="xax">{% for d in days %}<span>{% if forloop.counter0|divisibleby:3 or forloop.last and False %}{{ d.day|date:"M j" }}{% endif %}</span>{% endfor %}</div>
+{% for title, k, rows in tables %}<h2>{{ title }}</h2><table class="table" style="max-width:720px"><thead><tr class="m"><th>{{ k|title }}</th><th class="num">Calls</th><th class="num">Tokens in</th><th class="num">Cached</th><th class="num">Tokens out</th><th class="num">Cost</th></tr></thead><tbody>
+{% for r in rows %}<tr><td>{{ r.name }}</td><td class="num">{{ r.n }}</td><td class="num">{{ r.tin|intcomma }}</td><td class="num">{{ r.cached|intcomma }}</td><td class="num">{{ r.tout|intcomma }}</td><td class="num">${{ r.cost|floatformat:4 }}</td></tr>{% empty %}<tr><td class="m" colspan="6">No AI calls yet</td></tr>{% endfor %}</tbody></table>{% endfor %}
+</section>{% endblock %}

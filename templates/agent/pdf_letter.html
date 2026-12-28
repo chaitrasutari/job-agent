@@ -1,0 +1,4 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>{{ p.full_name }} - Cover letter</title>
+<style>body{font:11pt/1.5 "Liberation Sans",Arial,Helvetica,sans-serif;color:#111;margin:0}p{margin:0 0 10pt}</style>
+<p><b>{{ p.full_name }}</b><br>{{ p.email }}{% if p.phone %} | {{ p.phone }}{% endif %}</p><p>Dear {{ job.company }} hiring team,</p>
+{% for x in paragraphs %}<p>{{ x }}</p>{% endfor %}<p>Sincerely,<br>{{ p.full_name }}</p></html>

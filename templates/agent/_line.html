@@ -1,0 +1,1 @@
+{% if x.problem %}<div class="flag">{{ x.text }}<div class="bad">{{ x.problem }}</div></div>{% elif x.changed %}<details class="chg"><summary>{{ x.text }}</summary>{% for o in x.originals %}<span class="was">Was: {{ o }}</span>{% empty %}<span class="was">New wording from your job details</span>{% endfor %}</details>{% else %}{{ x.text }}{% endif %}

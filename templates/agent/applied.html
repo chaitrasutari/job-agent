@@ -1,0 +1,8 @@
+{% extends "agent/base.html" %}
+{% block title %}Applied | Job agent{% endblock %}
+{% block stats %}{% for k, v in stats %}<span>{{ k }} <b>{{ v }}</b></span>{% endfor %}{% endblock %}
+{% block main %}{% if items %}{% include "agent/_items.html" %}<section class="pane" id="pane">{% include "agent/_detail.html" %}</section>
+{% else %}<section class="pane"><h1>No applications sent yet</h1>
+{% if missing %}<p class="mt-2">To get started, <a href="{% url 'settings' %}">open Settings</a> and:</p><ul>{% for m in missing %}<li>{{ m }}</li>{% endfor %}</ul>
+{% elif ready %}<p class="mt-2">{{ ready }} filled and waiting for your review in the <a href="{% url 'queue' %}">Queue</a>.</p>
+{% else %}<p class="mt-2">Applications appear here once they are sent.</p>{% endif %}</section>{% endif %}{% endblock %}

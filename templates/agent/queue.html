@@ -1,0 +1,4 @@
+{% extends "agent/base.html" %}
+{% block title %}Queue | Job agent{% endblock %}
+{% block stats %}<span>Ready for review <b>{{ ready }}</b></span><span>In queue <b>{{ items|length }}</b></span><span>Sent today <b>{{ sent }} of {{ cfg.daily_limit }}</b></span>{% endblock %}
+{% block main %}{% include "agent/_items.html" with empty="The queue is empty." %}<section class="pane" id="pane">{% if chosen %}{% include "agent/_detail.html" %}{% endif %}</section>{% endblock %}

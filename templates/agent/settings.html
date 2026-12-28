@@ -1,0 +1,80 @@
+{% extends "agent/base.html" %}
+{% block title %}Settings | Job agent{% endblock %}
+{% block stats %}{% if missing %}<span class="warn">{{ missing|length }} step{{ missing|length|pluralize }} left before the agent can start</span>{% else %}<span>Setup complete</span>{% endif %}{% endblock %}
+{% block main %}
+<nav class="list setnav" style="width:200px" aria-label="Settings sections"><a href="#mode">Mode</a><a href="#resume">Master resume</a><a href="#facts">Resume facts</a><a href="#contact">Your details</a><a href="#visa">Visa questions</a><a href="#answers">Saved answers</a><a href="#filters">Job filters</a><a href="#limits">Limits and AI</a></nav>
+<section class="pane" style="scroll-behavior:smooth"><div style="max-width:860px">
+{% if error %}<div class="notice bad-n" role="alert">{{ error }}</div>{% endif %}
+{% if missing %}<div class="notice">Still needed: {{ missing|join:", " }}.</div>{% endif %}
+
+<h2 id="mode" class="mt-0">Mode</h2>
+{% if cfg.live_mode %}<p><b class="warn">Live.</b> {% if cfg.require_approval %}Each application is sent after you approve it.{% else %}Applications are sent without asking you.{% endif %}</p>
+<form method="post" action="{% url 'control' 'dry-run' %}">{% csrf_token %}<button class="btn btn-primary btn-sm">Go back to dry run</button></form>
+{% else %}<p><b>Dry run.</b> The agent finds jobs, writes documents and fills forms, but never sends them. {{ ready_count }} ready for your review.</p>
+<form method="post" action="{% url 'control' 'live' %}">{% csrf_token %}<label><input type="checkbox" name="sure" value="yes"> I have checked the dry-run results. Real applications may be sent.</label><br><button class="btn btn-outline-warning btn-sm mt-2">Turn on live mode</button></form>{% endif %}
+
+<h2 id="resume">Master resume</h2>
+<p>Your full history and skills in one place. Every custom resume is built only from this, and the original is never changed.</p>
+<label class="l"><b>1. Resume file</b></label>
+<p class="m mb-2">{% if p.resume_name %}Current file: {{ p.resume_name }}. A new file replaces its facts, including any you added under its jobs.{% else %}PDF, Word or text. Use your longest version.{% endif %} Its text is sent to the Claude API to be read.</p>
+<form method="post" action="{% url 'save' 'resume' %}" enctype="multipart/form-data" class="d-flex gap-2">{% csrf_token %}<input class="form-control" type="file" name="resume" accept=".pdf,.docx,.txt" aria-label="Resume file" required><button class="btn btn-primary btn-sm text-nowrap" onclick="setTimeout(()=>{this.disabled=true;this.textContent='Reading…'})">Upload</button></form>
+<form method="post" action="{% url 'save' 'links' %}">{% csrf_token %}<div class="l mt-4"><b>2. Links</b></div>
+<div class="row">{% for k, l, v in links %}<div class="col-md-4"><label class="l" for="c-{{ k }}">{{ l }}</label><input class="form-control" name="{{ k }}" id="c-{{ k }}" value="{{ v }}"></div>{% endfor %}</div>
+<div class="hint">Added to your resumes and to forms that ask for them. Importing from GitHub reads your public projects and their languages.</div>
+<div class="d-flex gap-2 mt-2"><button class="btn btn-primary btn-sm">Save links</button><button class="btn btn-outline-primary btn-sm" name="import" value="1">Save and import from GitHub</button></div></form>
+<div class="l mt-4"><b>3. LinkedIn profile</b></div>
+<p class="m mb-2">LinkedIn does not allow programs to read profiles. On your profile, choose More, then Save to PDF, and upload that file. Only what your resume lacks is added.</p>
+<form method="post" action="{% url 'save' 'linkedin' %}" enctype="multipart/form-data" class="d-flex gap-2">{% csrf_token %}<input class="form-control" type="file" name="resume" accept=".pdf" aria-label="LinkedIn PDF" required><button class="btn btn-outline-primary btn-sm text-nowrap" onclick="setTimeout(()=>{this.disabled=true;this.textContent='Reading…'})">Add from LinkedIn</button></form>
+
+<h2 id="facts">Resume facts</h2>
+{% if facts %}<p>The agent may only use facts you confirm. {% if unconfirmed %}<span class="warn">{{ unconfirmed }} not confirmed.</span>{% else %}<span class="good">All confirmed.</span>{% endif %}</p>
+<form method="post" action="{% url 'save' 'facts' %}">{% csrf_token %}
+{% for f in facts %}{% if f.kind != "bullet" %}{% ifchanged f.kind %}<div class="m mt-2">{{ f.get_kind_display }}</div>{% endifchanged %}{% endif %}
+<div class="fact{% if f.parent_id %} kid{% endif %}"><input type="checkbox" name="ok-{{ f.id }}" class="mt-2"{% if f.confirmed %} checked{% endif %} aria-label="Confirm this fact">
+<div>{% if f.kind == "experience" or f.kind == "education" %}<div class="g"><input class="form-control" name="title-{{ f.id }}" value="{{ f.title }}" aria-label="Title or degree"><input class="form-control" name="employer-{{ f.id }}" value="{{ f.employer }}" aria-label="Employer or school"><input class="form-control" name="location-{{ f.id }}" value="{{ f.location }}" aria-label="Location" placeholder="Location"><input class="form-control" name="start-{{ f.id }}" value="{{ f.start }}" aria-label="Start"><input class="form-control" name="end-{{ f.id }}" value="{{ f.end }}" aria-label="End"></div>
+{% elif f.kind == "skill" or f.kind == "certification" %}<input class="form-control" name="text-{{ f.id }}" value="{{ f.text }}" aria-label="{{ f.get_kind_display }}">
+{% else %}<textarea class="form-control" rows="2" name="text-{{ f.id }}" aria-label="{{ f.get_kind_display }}">{{ f.text }}</textarea>{% endif %}
+{% if f.source == "github" or f.source == "linkedin" %}<div class="m">From {{ f.get_source_display }}{% if f.link %}: <a href="{{ f.link }}" target="_blank" rel="noopener noreferrer">open</a>{% endif %}</div>{% endif %}
+{% if not f.found_in_resume %}<div class="warn">Not found word for word in your file. Please check it.</div>{% endif %}</div>
+<button class="linkbtn mt-1" name="delete" value="{{ f.id }}" aria-label="Delete this fact">Delete</button></div>{% endfor %}
+<div class="d-flex gap-2 mt-3"><button class="btn btn-primary btn-sm">Save</button><button class="btn btn-outline-primary btn-sm" name="confirm_all" value="1">Save and confirm all</button></div>
+<label class="l">Add a fact</label><div class="d-flex gap-2"><select class="form-select w-auto" name="new_kind" aria-label="Type"><option value="skill">Skill</option><option value="project">Project</option><option value="certification">Certification</option></select><select class="form-select w-auto" name="new_parent" aria-label="Job"><option value="">No job</option>{% for f in facts %}{% if f.kind == "experience" %}<option value="{{ f.id }}">Under {{ f.employer }}</option>{% endif %}{% endfor %}</select><input class="form-control" name="new_text" aria-label="Fact"><button class="btn btn-outline-secondary btn-sm" name="add" value="1">Add</button></div></form>
+{% else %}<p class="m">Upload a resume first.</p>{% endif %}
+
+<h2 id="contact">Your details</h2>
+<form method="post" action="{% url 'save' 'contact' %}">{% csrf_token %}<div class="row">{% for k, l, v in contact %}<div class="col-md-6"><label class="l" for="c-{{ k }}">{{ l }}</label>{% if k == "country" %}<select class="form-select" name="country" id="c-country"><option value="">Choose</option>{% for c, n in countries %}<option value="{{ c }}"{% if c == v %} selected{% endif %}>{{ n }}</option>{% endfor %}</select>{% else %}<input class="form-control" name="{{ k }}" id="c-{{ k }}" value="{{ v }}">{% endif %}</div>{% endfor %}</div><button class="btn btn-primary btn-sm mt-3">Save details</button></form>
+
+<h2 id="visa">Visa questions</h2>
+<p>Set once for each country. The agent uses these answers exactly and never rewords them. If a country is missing, the job goes to Needs you.</p>
+{% if visa %}<table class="table mb-3"><thead><tr class="m"><th>Country</th><th>Needs sponsorship now</th><th>Now or in the future</th><th>Authorized to work</th><th></th></tr></thead><tbody>{% for v, n in visa %}<tr><td>{{ n }}</td><td>{{ v.needs_now|yesno:"Yes,No,Not answered" }}</td><td>{{ v.needs_future|yesno:"Yes,No" }}</td><td>{{ v.authorized|yesno:"Yes,No,Ask me" }}</td><td class="num"><form method="post" action="{% url 'save' 'visa' %}">{% csrf_token %}<button class="linkbtn" name="delete" value="{{ v.pk }}">Delete</button></form></td></tr>{% endfor %}</tbody></table>{% endif %}
+<form method="post" action="{% url 'save' 'visa' %}">{% csrf_token %}
+<label class="l" for="v-c">Country</label><select class="form-select w-auto" name="country" id="v-c"><option value="">Choose</option>{% for c, n in countries %}<option value="{{ c }}"{% if not visa and c == "US" %} selected{% endif %}>{{ n }}</option>{% endfor %}</select>
+<div class="l mt-3"><b>1. Do you need visa sponsorship right now?</b></div><label class="me-3"><input type="radio" name="needs_now" value="yes"> Yes</label><label><input type="radio" name="needs_now" value="no"{% if not visa %} checked{% endif %}> No</label>
+<div class="l mt-3"><b>2. Do you need visa sponsorship now or in the future?</b></div><label class="me-3"><input type="radio" name="needs_future" value="yes"{% if not visa %} checked{% endif %}> Yes</label><label><input type="radio" name="needs_future" value="no"> No</label>
+<div class="l mt-3">Optional: are you legally authorized to work in this country?</div><label class="me-3"><input type="radio" name="authorized" value="yes"> Yes</label><label class="me-3"><input type="radio" name="authorized" value="no"> No</label><label><input type="radio" name="authorized" value="" checked> Ask me each time</label>
+<div class="hint">Many forms ask this as well. Until you answer it, those jobs go to Needs you.</div>
+<button class="btn btn-primary btn-sm mt-3">Save visa answers</button></form>
+
+<h2 id="answers">Saved answers</h2>
+<p>Used word for word. For a dropdown, write the choice the form shows, such as Yes or I agree.</p>
+{% if saved %}<table class="table mb-3"><tbody>{% for s in saved %}<tr><td>{% if s.category == "exact" %}{{ s.question }}{% else %}{{ s.get_category_display }}{% endif %}</td><td>{{ s.answer }}</td><td class="m">{{ s.auto|yesno:"Automatic,Ask me" }}</td><td class="num"><form method="post" action="{% url 'save' 'answer' %}">{% csrf_token %}<button class="linkbtn" name="delete" value="{{ s.pk }}">Delete</button></form></td></tr>{% endfor %}</tbody></table>{% endif %}
+<form method="post" action="{% url 'save' 'answer' %}">{% csrf_token %}<div class="row"><div class="col-md-5"><label class="l" for="s-c">Question type</label><select class="form-select" name="category" id="s-c">{% for k, l in categories %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select></div><div class="col-md-7"><label class="l" for="s-a">Answer</label><input class="form-control" name="answer" id="s-a"></div></div>
+<label class="l" for="s-q">Exact question</label><input class="form-control" name="question" id="s-q"><div class="hint">Only for the Exact question type.</div>
+<label class="mt-2"><input type="checkbox" name="auto" checked> Use without asking me</label><br><button class="btn btn-primary btn-sm mt-2">Save answer</button></form>
+
+<h2 id="filters">Job filters</h2>
+<form method="post" action="{% url 'save' 'filters' %}">{% csrf_token %}
+<label class="l" for="f-sp"><b>Visa sponsorship: keep a job only if</b></label><select class="form-select w-auto" name="sponsor_filter" id="f-sp">{% for k, l in cfg.SPONSOR_FILTERS %}<option value="{{ k }}"{% if k == cfg.sponsor_filter %} selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+<div class="hint">A post that says it does not sponsor is always dropped, unless you show all jobs. Past sponsorship is a good sign, not a promise.</div>
+<div class="l mt-3"><b>Where to search, besides company job boards</b></div>
+<label class="d-block"><input type="checkbox" name="use_jobright"{% if cfg.use_jobright %} checked{% endif %}> Jobright, using the job lists it publishes on GitHub</label>
+<label class="d-block"><input type="checkbox" name="use_foorilla"{% if cfg.use_foorilla %} checked{% endif %}> foorilla, using its API {% if foorilla_key %}<span class="good">API key set</span>{% else %}<span class="warn">Off until you add FOORILLA_API_KEY to .env (needs its PRO+ plan)</span>{% endif %}</label>
+<div class="row mt-2">{% for k, l, h, v in filters %}<div class="col-md-6"><label class="l" for="f-{{ k }}">{{ l }}</label><textarea class="form-control" rows="4" name="{{ k }}" id="f-{{ k }}">{{ v }}</textarea><div class="hint">{{ h }}</div></div>{% endfor %}
+<div class="col-md-6"><label class="l" for="f-ms">Lowest yearly salary</label><input class="form-control" name="min_salary" id="f-ms" inputmode="numeric" value="{{ cfg.min_salary|default_if_none:'' }}"><div class="hint">Compared with the posted number as is, without converting currency. Jobs with no posted salary are kept.</div><label class="mt-3"><input type="checkbox" name="remote_ok"{% if cfg.remote_ok %} checked{% endif %}> Include remote jobs anywhere</label></div></div><button class="btn btn-primary btn-sm mt-3">Save filters</button></form>
+
+<h2 id="limits">Limits and AI</h2>
+<form method="post" action="{% url 'save' 'limits' %}">{% csrf_token %}<div class="row">{% for k, l, a, b, v in limits %}<div class="col-md-6"><label class="l" for="l-{{ k }}">{{ l }}</label><input class="form-control" type="number" min="{{ a }}" max="{{ b }}" name="{{ k }}" id="l-{{ k }}" value="{{ v }}" required></div>{% endfor %}
+<div class="col-md-6"><label class="l" for="l-sp">AI spending limit in USD, in total</label><input class="form-control" name="spend_limit" id="l-sp" inputmode="decimal" value="{{ cfg.spend_limit }}" required></div>
+{% for k, l, v in models %}<div class="col-md-4"><label class="l" for="l-{{ k }}">Model: {{ l }}</label><select class="form-select" name="{{ k }}" id="l-{{ k }}">{% for m in model_choices %}<option{% if m == v %} selected{% endif %}>{{ m }}</option>{% endfor %}</select></div>{% endfor %}</div>
+<label class="mt-3"><input type="checkbox" name="require_approval"{% if cfg.require_approval %} checked{% endif %}> Ask me before sending each application</label><br><button class="btn btn-primary btn-sm mt-3">Save limits</button></form>
+</div></section>{% endblock %}

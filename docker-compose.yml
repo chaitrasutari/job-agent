@@ -1,0 +1,34 @@
+x-app: &app
+  build: .
+  env_file: [{path: .env, required: false}]
+  environment: &env
+    DATABASE_URL: postgres://jobagent:jobagent@db:5432/jobagent
+  volumes: ["files:/app/data"]
+  restart: unless-stopped
+
+services:
+  db:
+    image: postgres:16
+    environment: {POSTGRES_USER: jobagent, POSTGRES_PASSWORD: jobagent, POSTGRES_DB: jobagent}
+    volumes: ["db:/var/lib/postgresql/data"]
+    healthcheck: {test: ["CMD", "pg_isready", "-U", "jobagent"], interval: 3s, retries: 20}
+    restart: unless-stopped
+  web:
+    <<: *app
+    command: sh -c "python manage.py migrate && gunicorn config.wsgi --bind 0.0.0.0:8000 --workers 2 --timeout 300"
+    # Only this computer can open the dashboard: it holds personal data.
+    ports: ["127.0.0.1:8000:8000"]
+    depends_on: {db: {condition: service_healthy}}
+    healthcheck: {test: ["CMD", "python", "-c", "import socket; socket.create_connection(('localhost', 8000), 2)"], interval: 5s, retries: 30}
+  worker:
+    <<: *app
+    command: python manage.py worker
+    init: true
+    depends_on: {web: {condition: service_healthy}}
+  practice:  # docker compose --profile practice up
+    <<: *app
+    profiles: [practice]
+    command: python demo_site/server.py
+    network_mode: "service:worker"
+
+volumes: {db: {}, files: {}}

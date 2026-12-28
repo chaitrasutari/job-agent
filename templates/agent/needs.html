@@ -1,0 +1,4 @@
+{% extends "agent/base.html" %}
+{% block title %}Needs you | Job agent{% endblock %}
+{% block stats %}<span>Waiting for you <b>{{ items|length }}</b></span>{% endblock %}
+{% block main %}{% include "agent/_items.html" with empty="Nothing needs you." %}<section class="pane" id="pane">{% if chosen %}{% include "agent/_detail.html" %}{% endif %}</section>{% endblock %}

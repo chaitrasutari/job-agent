@@ -1,0 +1,7 @@
+<div class="list" id="list">
+{% for a in items %}<a class="item" href="{% url 'detail' a.pk %}" hx-get="{% url 'detail' a.pk %}" hx-target="#pane" aria-current="{% if a.pk == chosen.pk %}true{% else %}false{% endif %}">
+  <span class="row1"><span class="t">{{ a.job.title }}</span>{% include "agent/_status.html" with a=a %}</span>
+  <span class="row1"><span>{{ a.job.company }}</span><span class="m">{% if a.intent_at %}{{ a.intent_at|date:"M j, H:i" }}{% endif %}</span></span>
+  <span class="row1 m"><span>{{ a.job.location|default:"Location not stated" }}{% if a.job.salary %} <span class="good">{{ a.job.salary }}</span>{% endif %}</span><span class="text-nowrap">fit {{ a.job.fit_score|default:"–" }} &nbsp; ${{ a.spent|default:0|floatformat:2 }}</span></span>
+</a>{% empty %}<div class="p-3 m">{{ empty }}</div>{% endfor %}
+</div>

@@ -1,0 +1,65 @@
+<div class="row1"><h1>{{ job.title }}</h1>{% include "agent/_status.html" with a=app %}</div>
+<div>{{ job.company }}, {{ job.location|default:"location not stated" }}{% if job.salary %} <span class="good">{{ job.salary }}</span>{% endif %}</div>
+<div class="m">Fit {{ job.fit_score|default:"–" }} &nbsp; Cost ${{ app_cost|floatformat:3 }} &nbsp; {% if app.intent_at %}Sent {{ app.intent_at|date:"M j, Y H:i" }}{% if app.sent_by_user %} by you{% endif %} &nbsp; {% endif %}<a href="{{ job.url }}" target="_blank" rel="noopener noreferrer">Open job post</a></div>
+{% if job.sponsorship %}<div>{% if job.sponsorship == "yes" %}<span class="good">[Sponsors visas]</span>{% elif job.sponsorship == "likely" %}<span class="good">[Likely sponsors]</span>{% else %}<span class="warn">[No sponsorship]</span>{% endif %} <span class="m">{{ job.sponsorship_note }}</span></div>{% endif %}
+{% if job.found_via %}<div class="m">Found through {{ job.found_via }}</div>{% endif %}
+
+{% if app.block_reason %}<div class="notice{% if app.status == 'failed' %} bad-n{% endif %}">{{ app.block_reason }}</div>{% endif %}
+{% if app.confirmation and app.status == "confirmed" %}<p class="good mt-2 mb-0">{{ app.confirmation }}</p>{% endif %}
+
+{% if app.status == "needs_you" and app.pending and not app.intent_at %}
+<form method="post" action="{% url 'act' app.pk 'answer' %}" class="mb-3">{% csrf_token %}<input type="hidden" name="next" value="{% url 'needs' %}">
+{% for q in app.pending %}<label class="l" for="q-{{ forloop.counter }}">{{ q.label }}</label>
+{% if q.options %}<select class="form-select w-auto" name="{{ q.key }}" id="q-{{ forloop.counter }}"{% if q.kind == "checkboxes" %} multiple size="6"{% endif %}>{% if q.kind != "checkboxes" %}<option value="">Choose</option>{% endif %}{% for o in q.options %}<option>{{ o }}</option>{% endfor %}</select>
+{% elif q.kind == "checkbox" %}<select class="form-select w-auto" name="{{ q.key }}" id="q-{{ forloop.counter }}"><option value="">Leave empty</option><option value="yes">Tick this box</option></select>
+{% elif q.kind == "file" %}<p class="m">Send this one yourself: the agent cannot attach this file.</p>
+{% else %}<textarea class="form-control" rows="2" name="{{ q.key }}" id="q-{{ forloop.counter }}"></textarea>{% endif %}<div class="hint">{{ q.why }}</div>{% endfor %}
+<button class="btn btn-primary btn-sm mt-3">Save answers and continue</button> <span class="hint">Used for this job only. For every job, <a href="{% url 'settings' %}">add it in Settings</a>.</span></form>
+{% endif %}
+
+<div class="d-flex flex-wrap gap-2 my-3">
+{% if app.status == "ready" %}<form method="post" action="{% url 'act' app.pk 'approve' %}">{% csrf_token %}<button class="btn btn-primary btn-sm"{% if not cfg.live_mode %} disabled{% endif %}>Approve and send</button></form>{% endif %}
+{% if app.status == "needs_you" and not app.intent_at %}
+  {% if app.block_kind == "facts" %}<form method="post" action="{% url 'act' app.pk 'cut' %}">{% csrf_token %}<input type="hidden" name="next" value="{% url 'needs' %}"><button class="btn btn-primary btn-sm">Remove the marked lines and continue</button></form>
+  <form method="post" action="{% url 'act' app.pk 'retry' %}">{% csrf_token %}<input type="hidden" name="rewrite" value="1"><button class="btn btn-outline-secondary btn-sm">Write it again</button></form>{% endif %}
+  {% if app.block_kind == "captcha" and not app.resume_file %}<form method="post" action="{% url 'act' app.pk 'retry' %}">{% csrf_token %}<input type="hidden" name="anyway" value="1"><button class="btn btn-primary btn-sm">Write the documents for me</button></form>{% endif %}
+  {% if app.block_kind == "form" or app.block_kind == "login" or app.block_kind == "captcha" and app.resume_file %}<form method="post" action="{% url 'act' app.pk 'retry' %}">{% csrf_token %}<button class="btn btn-outline-secondary btn-sm">Try again</button></form>{% endif %}
+{% endif %}
+{% if app.status == "failed" %}<form method="post" action="{% url 'act' app.pk 'retry' %}">{% csrf_token %}<button class="btn btn-outline-secondary btn-sm">Try again</button></form>{% endif %}
+{% if app.status == "needs_you" or app.status == "unconfirmed" %}<a class="btn btn-outline-secondary btn-sm" href="{{ job.apply_url }}" target="_blank" rel="noopener noreferrer">Open application form</a>
+  <form method="post" action="{% url 'act' app.pk 'mark-sent' %}">{% csrf_token %}<input type="hidden" name="next" value="{% url 'needs' %}"><button class="btn btn-outline-secondary btn-sm">Mark as sent</button></form>{% endif %}
+{% if app.status == "unconfirmed" or app.status == "needs_you" and app.intent_at %}<form method="post" action="{% url 'act' app.pk 'mark-not-sent' %}">{% csrf_token %}<input type="hidden" name="next" value="{% url 'needs' %}"><button class="btn btn-outline-secondary btn-sm">It was not sent</button></form>{% endif %}
+{% if app.status == "ready" or app.status == "approved" or app.status == "queued" or app.status == "needs_you" and not app.intent_at %}<form method="post" action="{% url 'act' app.pk 'decline' %}">{% csrf_token %}<button class="btn btn-outline-secondary btn-sm">Do not apply</button></form>{% endif %}
+</div>
+{% if hold %}<p class="m">Not sending now: {{ hold }}.</p>{% endif %}
+
+{% if job.fit_reasons or job.fit_gaps or app.gaps %}<h2>Fit</h2>
+<div class="row"><div class="col-md-6"><div class="m">Why it fits</div><ul class="ps-3 mb-2">{% for r in job.fit_reasons %}<li>{{ r }}</li>{% endfor %}</ul></div>
+<div class="col-md-6"><div class="m">Gaps, never put on the resume</div><ul class="ps-3 mb-2">{% if app.gaps %}{% for g in app.gaps %}<li>{{ g.text }} <span class="m">[{{ g.kind }}]</span></li>{% endfor %}{% else %}{% for g in job.fit_gaps %}<li>{{ g }}</li>{% endfor %}{% endif %}</ul></div></div>{% endif %}
+
+{% if app.fact_check %}<h2>Fact check</h2>
+{% if app.fact_check.ok %}<p class="good mb-0">Passed: all {{ app.fact_check.checked }} lines match your confirmed facts.</p>
+{% else %}<p class="bad mb-1">{{ app.fact_check.problems|length }} problem{{ app.fact_check.problems|length|pluralize }} found</p><table class="table"><tbody>{% for p in app.fact_check.problems %}<tr><td class="text-nowrap m">{{ p.where }}</td><td>{{ p.line }}<div class="bad">{{ p.problem }}</div></td></tr>{% endfor %}</tbody></table>{% endif %}{% endif %}
+
+{% if resume %}<h2 class="row1"><span>Custom resume</span>{% if app.resume_file %}<a href="{% url 'file' app.pk 'resume' %}" target="_blank">Open PDF</a>{% endif %}</h2>
+<div class="doc">{% if resume.summary %}{% include "agent/_line.html" with x=resume.summary %}{% endif %}
+{% for r in resume.roles %}<div class="row1 mt-2"><b>{{ r.fact.title }}, {{ r.fact.employer }}</b><span class="m text-nowrap">{{ r.fact.start }} to {{ r.fact.end }}</span></div><ul>{% for b in r.bullets %}<li>{% include "agent/_line.html" with x=b %}</li>{% endfor %}</ul>{% endfor %}
+{% if resume.projects %}<b>Projects</b><ul>{% for x in resume.projects %}<li>{% include "agent/_line.html" %}</li>{% endfor %}</ul>{% endif %}
+{% if resume.skills %}<b>Skills</b> {{ resume.skills|join:", " }}{% endif %}
+{% for e in resume.education %}<div class="mt-2"><b>{{ e.title }}</b>, {{ e.employer }} <span class="m">{{ e.start }} to {{ e.end }}</span></div>{% endfor %}</div>
+<p class="hint mt-1">A blue line marks reworded text. Select it to see your original.</p>{% endif %}
+
+{% if letter %}<h2 class="row1"><span>Cover letter</span>{% if app.letter_file %}<a href="{% url 'file' app.pk 'letter' %}" target="_blank">Open PDF</a>{% endif %}</h2>
+<div class="doc">{% for x in letter %}<div class="mb-2">{% include "agent/_line.html" %}</div>{% endfor %}</div>{% endif %}
+
+{% if answers %}<h2>Form answers</h2><table class="table"><tbody>{% for q in answers %}<tr><td style="width:42%">{{ q.label }}{% if q.required %} <span class="m">[required]</span>{% endif %}</td><td>{% if q.a %}{% if q.a.value is True %}Ticked{% elif q.a.value == "letter-text" or q.a.value == "letter" %}Cover letter{% elif q.a.value == "resume" %}Custom resume{% elif q.kind == "checkboxes" %}{{ q.a.value|join:", " }}{% else %}{{ q.a.value }}{% endif %}<div class="m">{{ q.a.source }}</div>{% else %}<span class="m">Left empty</span>{% endif %}</td></tr>{% endfor %}</tbody></table>{% endif %}
+
+{% if app.screenshot %}<h2>Form as filled</h2><a href="{% url 'file' app.pk 'form' %}" target="_blank"><img class="shot" src="{% url 'file' app.pk 'form' %}?{{ app.updated_at|date:'U' }}" alt="Screenshot of the application form" loading="lazy"></a>{% endif %}
+
+<h2>Cost by step</h2><table class="table w-auto"><thead><tr class="m"><th>Step</th><th class="num ps-4">Calls</th><th class="num ps-4">Tokens in</th><th class="num ps-4">Tokens out</th><th class="num ps-4">Cost</th></tr></thead><tbody>
+<tr><td>score</td><td></td><td></td><td></td><td class="num ps-4">${{ scoring|floatformat:4 }}</td></tr>
+{% for c in by_step %}<tr><td>{{ c.step }}</td><td class="num ps-4">{{ c.n }}</td><td class="num ps-4">{{ c.tin }}</td><td class="num ps-4">{{ c.tout }}</td><td class="num ps-4">${{ c.cost|floatformat:4 }}</td></tr>{% endfor %}</tbody></table>
+
+<h2>Step log</h2><table class="table"><tbody>{% for s in steps %}<tr><td class="m text-nowrap">{{ s.created_at|date:"M j H:i:s" }}</td><td class="text-nowrap {% if not s.ok %}bad{% endif %}">{{ s.step }}{% if not s.ok %} [stopped]{% endif %}</td><td>{{ s.detail }}{% if s.screenshot %} <a href="{% url 'shot' s.pk %}" target="_blank">Screenshot</a>{% endif %}</td><td class="num">{{ s.seconds|floatformat:1 }} s</td></tr>{% empty %}<tr><td class="m">Not started</td></tr>{% endfor %}</tbody></table>
+
+<h2>Job post</h2><div class="jd">{{ job.description }}</div>

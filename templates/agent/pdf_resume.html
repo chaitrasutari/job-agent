@@ -1,0 +1,10 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>{{ p.full_name }} - Resume</title>
+<style>body{font:10.5pt/1.38 "Liberation Sans",Arial,Helvetica,sans-serif;color:#111;margin:0}h1{font-size:19pt;margin:0 0 2pt}h2{font-size:10.5pt;margin:12pt 0 4pt;padding-bottom:2pt;border-bottom:.75pt solid #777;text-transform:uppercase;letter-spacing:.4pt}
+.r{display:flex;justify-content:space-between;gap:12pt;margin-top:6pt;break-after:avoid}ul{margin:2pt 0 0;padding-left:13pt}li{margin:1.5pt 0;break-inside:avoid}p{margin:0}.n{white-space:nowrap}</style>
+<h1>{{ p.full_name }}</h1><p>{{ p.city }}{% if p.phone %} | {{ p.phone }}{% endif %} | {{ p.email }}{% if p.linkedin %} | {{ p.linkedin }}{% endif %}{% if p.github %} | {{ p.github }}{% endif %}{% if p.website %} | {{ p.website }}{% endif %}</p>
+{% if r.summary %}<h2>Summary</h2><p>{{ r.summary.text }}</p>{% endif %}
+{% if r.skills %}<h2>Skills</h2><p>{{ r.skills|join:", " }}</p>{% endif %}
+<h2>Experience</h2>{% for x in r.roles %}<div class="r"><span><b>{{ x.fact.title }}</b>, {{ x.fact.employer }}{% if x.fact.location %}, {{ x.fact.location }}{% endif %}</span><span class="n">{{ x.fact.start }} - {{ x.fact.end }}</span></div><ul>{% for b in x.bullets %}<li>{{ b.text }}</li>{% endfor %}</ul>{% endfor %}
+{% if r.projects %}<h2>Projects</h2><ul>{% for x in r.projects %}<li>{{ x.text }}</li>{% endfor %}</ul>{% endif %}
+{% if r.education %}<h2>Education</h2>{% for e in r.education %}<div class="r"><span><b>{{ e.title }}</b>, {{ e.employer }}</span><span class="n">{{ e.start }}{% if e.end %} - {{ e.end }}{% endif %}</span></div>{% endfor %}{% endif %}
+{% if r.certifications %}<h2>Certifications</h2><ul>{% for c in r.certifications %}<li>{{ c.text }}</li>{% endfor %}</ul>{% endif %}</html>
