@@ -10,11 +10,11 @@ import httpx2
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
-from agent.models import AICall, Activity, Board, CompanyBoard, Config, Job, Sponsor, TitleMatch
+from agent.models import AICall, Activity, Board, CompanyBoard, Config, Fact, Job, Sponsor, TitleMatch
 from agent.services import companies, feeds, pipeline, sponsorship, titles
-from agent.services.llm import AIUnavailable
+from agent.services.llm import AIError, AIUnavailable
 from agent.services.places import in_country
-from agent.services.schemas import TitlePicks
+from agent.services.schemas import BestTitle, BestTitles, TitlePicks
 
 
 class Reader:
@@ -62,10 +62,12 @@ class Titles(TestCase):
             changed.target_titles = "chef"
             titles.judge(["Chef de Partie"], changed)
         self.assertEqual(TitleMatch.objects.count(), 1)  # the old roles' answers are gone
-        self.assertIn("5 titles read, 2 related to your roles, $0.020", Activity.objects.order_by("id").first().text)
+        line = Activity.objects.order_by("id").first()
+        self.assertEqual((line.text, line.spent), ("5 titles read, 2 related to your roles", Decimal("0.02")))
+        self.assertContains(self.client.get("/log/"), '<td class="num">$0.020</td>', html=True)
 
     def test_daily_limit_and_missing_key_stop_the_reading_but_not_the_search(self):
-        self.cfg.search_budget = Decimal("0.01")
+        self.cfg.search_budget = Decimal("0.02")
         ai = Reader()
         with patched(ai), mock.patch.object(titles, "BATCH", 1):
             self.assertIn("daily limit", titles.judge(["A", "B", "C"], self.cfg)[0])
@@ -77,6 +79,50 @@ class Titles(TestCase):
             self.assertIn("No key", titles.judge(["D", "E"], cfg)[0])
             self.assertEqual(titles.judge(["F"], cfg), [])  # said once
         self.assertEqual((off.call_count, titles.verdict("D", cfg)), (1, ""))
+
+    def test_only_the_best_related_titles_are_kept(self):
+        names = [f"role {i:02}" for i in range(30)]
+        TitleMatch.objects.bulk_create([TitleMatch(roles=titles._roles(self.cfg), title=t, verdict="yes") for t in [*names, "lead data engineer", "=role 07, data"]])
+        Fact.objects.create(kind="experience", title="Analyst", employer="Secret Inc", confirmed=True)
+        Fact.objects.create(kind="skill", text="dbt", confirmed=True)
+        Fact.objects.create(kind="skill", text="Unchecked", confirmed=False)
+        sent = []
+
+        def ai(step, system, user, schema, *, context, **kw):
+            sent.append(user)
+            at = {t: i for i, t in enumerate(context["titles"], 1)}
+            return BestTitles(best=[BestTitle(text="Role 7", numbers=[at["role 07"], at["role 07, data"], 999])]
+                              + [BestTitle(text=t, numbers=[at[t]]) for t in names])  # too many, and one twice
+        new = Job.objects.create(source="x", board="x", external_id="1", company="C", title="Role 29", url="http://x", apply_url="http://x")
+        self.cfg.sponsor_filter = "any"
+        with patched(ai):
+            self.assertEqual(titles.choose(self.cfg), [])
+            self.assertEqual(titles.choose(Config.load()), [])
+            self.assertEqual(len(sent), 1)  # nothing changed, so nothing is paid for
+        for cfg in (self.cfg, Config.load()):
+            self.assertEqual([titles.verdict(t, cfg) for t in ("Role 07", "Senior Role 00", "Role 29", "Chef")], ["yes", "yes", "weak", ""])
+        self.assertEqual((len(titles.best(self.cfg)), titles.best(self.cfg)[:2]), (titles.MOST, ["role 07", "role 00"]))
+        self.assertIn("experience: Analyst\nskill: dbt", sent[0])
+        for hidden in ("Secret", "Unchecked", "lead data engineer", "* "):
+            self.assertNotIn(hidden, sent[0])
+        pipeline.filter_new(self.cfg)
+        new.refresh_from_db()
+        self.assertEqual(new.skip_reason, feeds.OTHER_ROLE)
+        self.assertContains(self.client.get("/settings/"), "best fit first: role 07, role 00")
+        Job.objects.create(source="x", board="x", external_id="2", company="C", title="Scored one", url="http://x", apply_url="http://x", fit_score=0)
+        page = self.client.get("/funnel/?show=scored")
+        self.assertEqual([(x["name"], x["n"]) for x in page.context["stages"][:2]], [("Found", 2), ("Scored", 1)])
+        self.assertEqual([j.title for j in page.context["jobs"]], ["Scored one"])
+
+        TitleMatch.objects.create(roles=titles._roles(self.cfg), title="new title", verdict="yes")
+        cfg = Config.load()
+        with patched(mock.Mock(side_effect=AIError("Broken"))) as bad:
+            self.assertIn("Broken", titles.choose(cfg)[0])
+            self.assertEqual((titles.choose(cfg), bad.call_count), ([], 1))
+        self.assertEqual(titles.verdict("Role 00", Config.load()), "yes")  # the earlier choice stays
+        with patched(ai):
+            titles.choose(Config.load())
+        self.assertIn("* role 00", sent[1])
 
     def test_related_jobs_are_kept(self):
         names = ["Data Engineer", "Analytics Engineer", "Chef", "ETL Developer"]

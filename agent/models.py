@@ -39,6 +39,7 @@ class Config(Singleton):
     find_companies = models.BooleanField(default=True, help_text="Look for companies missing from boards.txt once a week.")
     companies_checked = models.DateTimeField(null=True, blank=True)
     related_titles = models.BooleanField(default=True, help_text="AI reads job titles that do not contain a target role.")
+    titles_chosen = models.CharField(max_length=30, blank=True, default="", editable=False)  # what the best related titles were chosen from
     search_budget = models.DecimalField(max_digits=6, decimal_places=2, default=Decimal("0.25"), help_text="AI spending on job search per day.")
     use_jobright = models.BooleanField(default=True)
     jobright_lists = models.TextField(blank=True, default="\n".join(
@@ -199,6 +200,7 @@ class TitleMatch(models.Model):
     roles = models.CharField(max_length=12)
     title = models.CharField(max_length=210)
     verdict = models.CharField(max_length=5)                   # yes, maybe or no
+    rank = models.PositiveSmallIntegerField(null=True)         # place among the related titles that fit the user best
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["roles", "title"], name="one_verdict_per_title")]
@@ -288,6 +290,7 @@ class Activity(models.Model):
     job = models.ForeignKey(Job, null=True, blank=True, on_delete=models.SET_NULL, related_name="activity")
     application = models.ForeignKey(Application, null=True, blank=True, on_delete=models.SET_NULL, related_name="activity")
     call = models.ForeignKey(AICall, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    cost = models.DecimalField(max_digits=10, decimal_places=5, null=True)  # for lines made of many small calls
     sent = models.TextField(blank=True)
     got = models.TextField(blank=True)
     thinking = models.TextField(blank=True)
@@ -297,3 +300,7 @@ class Activity(models.Model):
 
     class Meta:
         ordering = ["-id"]
+
+    @property
+    def spent(self):
+        return self.call.cost if self.call else self.cost

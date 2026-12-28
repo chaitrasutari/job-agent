@@ -17,7 +17,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from .models import Activity, AICall, Application, Config, Fact, Job, Profile, SavedAnswer, StepLog, VisaAnswer
-from .services import activity, feeds, pipeline, profile_links, writing
+from .services import activity, feeds, pipeline, profile_links, titles, writing
 from .services.llm import MODEL_CHOICES, AIError, total_spend
 from .services.places import NAMES
 from .services.resume import import_resume
@@ -240,7 +240,9 @@ def costs(request):
 def funnel(request):
     apps = Application.objects
     found = Job.objects.count()
-    stages = [("Found", found), ("Matched", Job.objects.filter(Q(status="matched") | Q(application__isnull=False)).distinct().count()),
+    scored = Q(fit_score__isnull=False)
+    stages = [("Found", found), ("Scored", Job.objects.filter(scored).count()),
+              ("Matched", Job.objects.filter(Q(status="matched") | Q(application__isnull=False)).distinct().count()),
               ("Prepared", apps.exclude(resume_file="").count()), ("Sent", apps.filter(intent_at__isnull=False).count()),
               ("Confirmed", apps.filter(status=S.CONFIRMED).count())]
     stages = [{"name": n, "n": c, "pct": c / found * 100 if found else 0} for n, c in stages]
@@ -255,13 +257,13 @@ def funnel(request):
         lost["Declined by you"] = n
     q, show = request.GET.get("q", "").strip(), request.GET.get("show", "")
     own = Q(skip_reason__startswith="Apply yourself")
-    jobs = Job.objects.filter({"kept": Q(status__in=["new", "matched"]), "yourself": own}.get(show, Q()))
+    jobs = Job.objects.filter({"kept": Q(status__in=["new", "matched"]), "scored": scored, "yourself": own}.get(show, Q()))
     if q:
         jobs = jobs.filter(Q(company__icontains=q) | Q(title__icontains=q) | Q(skip_reason__icontains=q))
     return render(request, "agent/funnel.html", {"page": "funnel", "stages": stages, "q": q, "show": show,
-                                                 "tabs": [("", "all"), ("kept", "kept"), ("yourself", "apply yourself")], "n_jobs": jobs.count(),
+                                                 "tabs": [("", "all"), ("kept", "kept"), ("scored", "scored"), ("yourself", "apply yourself")], "n_jobs": jobs.count(),
                                                  "lost": sorted(lost.items(), key=lambda x: -x[1]),
-                                                 "jobs": jobs.select_related("application").order_by(*(["-fit_score", F("posted_at").desc(nulls_last=True)] if show else ["-found_at", "-fit_score"]))[:200],
+                                                 "jobs": jobs.select_related("application").order_by(*([F("fit_score").desc(nulls_last=True), F("posted_at").desc(nulls_last=True)] if show else ["-found_at", "-fit_score"]))[:200],
                                                  "failed": apps.filter(status=S.FAILED).select_related("job")[:50]})
 
 
@@ -294,6 +296,7 @@ def settings_page(request, error="", status=200):
         "unmatched": sum(not f.found_in_resume and not f.confirmed for f in facts),
         "missing": pipeline.ready_to_run(), "visa": [(v, NAMES.get(v.country, v.country)) for v in VisaAnswer.objects.all()],
         "countries": sorted(NAMES.items(), key=lambda x: x[1]), "saved": SavedAnswer.objects.all(),
+        "best_titles": titles.best(cfg) if cfg.related_titles else [],
         "links": [(k, l, getattr(p, k)) for k, l in LINKS], "foorilla_key": bool(django_settings.FOORILLA_API_KEY),
         "categories": SavedAnswer.CATEGORIES, "contact": [(k, l, getattr(p, k)) for k, l in CONTACT],
         "limits": [(k, l, a, b, getattr(cfg, k)) for k, l, a, b in LIMITS],

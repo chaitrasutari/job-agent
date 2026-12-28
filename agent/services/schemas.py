@@ -42,6 +42,15 @@ class TitlePicks(BaseModel):
     maybe: list[int]
 
 
+class BestTitle(BaseModel):
+    text: str
+    numbers: list[int]
+
+
+class BestTitles(BaseModel):
+    best: list[BestTitle]
+
+
 class JobScore(BaseModel):
     score: int
     reasons: list[str]

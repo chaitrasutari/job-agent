@@ -25,7 +25,7 @@ FLOW = [
     ("Find jobs", [
         ("companies", "companies", "Once a week, looks for companies missing from the list", "Looking for new companies"),
         ("search", "search", "Looks for new posts on your job boards and lists", "Searching for jobs"),
-        ("titles", "read titles", "AI picks out job titles related to your roles", "Reading job titles"),
+        ("titles", "read titles", "AI picks out related job titles and keeps the ones that fit you best", "Reading job titles"),
         ("filter", "filter", "Drops jobs that miss your roles, places or visa rule", "Filtering jobs"),
         ("score", "score", "AI rates how well each job fits you, 0 to 100", "Scoring the fit"),
         ("queue", "queue", "Good matches join the queue, best fit first", "Adding jobs to the queue"),
@@ -44,7 +44,7 @@ FLOW = [
 ]
 STAGES = {key: {"group": g, "name": name, "doing": doing} for g, rows in FLOW for key, name, _, doing in rows}
 STAGES["read_resume"] = {"group": "", "name": "read resume", "doing": "Reading your resume"}
-AI_STAGE = {"titles": "titles", "score": "score", "resume": "write_resume", "letter": "write_letter", "match": "check_form", "parse_resume": "read_resume"}
+AI_STAGE = {"titles": "titles", "best_titles": "titles", "score": "score", "resume": "write_resume", "letter": "write_letter", "match": "check_form", "parse_resume": "read_resume"}
 
 
 def _save(row):
@@ -81,7 +81,7 @@ def doing(stage, text="", job=None, application=None, sent=""):
 def show(row):
     """Put progress, or a half-written AI answer, on the page."""
     try:
-        Activity.objects.filter(pk=row.pk).update(seen_at=timezone.now(), text=row.text, sent=row.sent.replace("\x00", ""), thinking=row.thinking.replace("\x00", ""), got=row.got.replace("\x00", ""))
+        Activity.objects.filter(pk=row.pk).update(seen_at=timezone.now(), text=row.text, cost=row.cost, sent=row.sent.replace("\x00", ""), thinking=row.thinking.replace("\x00", ""), got=row.got.replace("\x00", ""))
         if is_worker:
             Config.objects.filter(pk=1).update(heartbeat=timezone.now())
     except Exception:
@@ -147,11 +147,11 @@ def flow(current):
 
 # ---- the AI chat ---------------------------------------------------------
 
-ASKED = {"titles": "Which of these job titles are the same kind of work as my roles?", "companies": "Search the web for companies hiring for my roles.",
+ASKED = {"titles": "Which of these job titles fit my roles and background?", "companies": "Search the web for companies hiring for my roles.",
          "score": "How well does this job fit my facts?", "write_resume": "Write a resume for this job, using only my facts.",
          "write_letter": "Write the cover letter and answer the form's open questions.",
          "check_form": "Which of my saved answers do these questions ask for?", "read_resume": "Read this resume and list its facts."}
-IDS = ("fact_ids", "skill_ids", "experience_id")
+IDS = ("numbers", "fact_ids", "skill_ids", "experience_id")
 
 
 def chat():

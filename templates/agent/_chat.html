@@ -2,5 +2,5 @@
 <div><span class="who">agent &gt;</span> {{ c.asked }} <a class="m" href="{% url 'log_line' c.pk %}" hx-get="{% url 'log_line' c.pk %}" hx-target="#pane" hx-swap="innerHTML">see all {{ c.size }} characters sent</a></div>
 {% if c.thinking %}<div class="think"><span class="who">claude thinks &gt;</span> {{ c.thinking }}</div>{% endif %}
 {% if c.answer %}<div class="say"><span class="who good">claude &gt;</span> {{ c.answer }}{% if c.live %}<i class="cur" aria-hidden="true"></i>{% endif %}</div>{% elif c.live %}<div><span class="who good">claude &gt;</span> <span class="m">thinking</span><i class="cur" aria-hidden="true"></i></div>{% endif %}
-{% if c.state == "failed" %}<div class="bad">{{ c.text }}</div>{% elif not c.live and c.state != "running" %}<div class="m">{{ c.text }}, {{ c.seconds|floatformat:1 }} s{% if c.call %}, ${{ c.call.cost|floatformat:3 }}{% endif %}</div>{% endif %}</article>
+{% if c.state == "failed" %}<div class="bad">{{ c.text }}</div>{% elif not c.live and c.state != "running" %}<div class="m">{{ c.text }}, {{ c.seconds|floatformat:1 }} s{% if c.spent is not None %}, ${{ c.spent|floatformat:3 }}{% endif %}</div>{% endif %}</article>
 {% empty %}<div class="m">Nothing from the AI yet. Its words appear here as it writes them: scoring a job, writing a resume or letter, or reading your resume.</div>{% endfor %}

@@ -59,6 +59,7 @@ def price(model, usage):
 # How each result reads in the log.
 SUMMARY = {
     "titles": lambda r: f"{len(r.yes)} related titles",
+    "best_titles": lambda r: f"Kept the {len(r.best)} related titles that fit you best",
     "score": lambda r: f"Fit {r.score}",
     "resume": lambda r: f"Draft written, covers {sum(bool(x.fact_ids) for x in r.requirements)} of {len(r.requirements)} requirements",
     "letter": lambda r: "Cover letter written" + (f", {len(r.answers)} questions answered" if r.answers else ""),

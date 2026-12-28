@@ -102,3 +102,10 @@ def _titles(ctx):
     """Same last word: 'data engineer' also finds 'analytics engineer'."""
     last = {r.lower().split()[-1] for r in ctx["roles"].splitlines() if r.strip()}
     return s.TitlePicks(yes=[i for i, t in enumerate(ctx["titles"], 1) if t.split()[-1] in last], maybe=[])
+
+
+def _best_titles(ctx):
+    """The titles that share the most words with the user's background."""
+    mine = _words(ctx["profile"])
+    order = sorted(range(len(ctx["titles"])), key=lambda i: -len(_words(ctx["titles"][i]) & mine))
+    return s.BestTitles(best=[s.BestTitle(text=ctx["titles"][i], numbers=[i + 1]) for i in order[:ctx["most"]]])

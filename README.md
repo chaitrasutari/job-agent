@@ -35,7 +35,7 @@ Once a week the agent also looks for companies missing from that list. It reads 
 
 ### Related job titles
 
-Before a job is dropped for its title, the cheapest Claude model checks whether it is the same kind of work as your target roles, so "data engineer" also finds "analytics engineer". Only titles that pass your other filters are read, and each is paid for once until you change your roles. This and the web searches share a daily limit, $0.25 unless you change it, under **Settings, Job filters**.
+Before a job is dropped for its title, the cheapest Claude model checks whether it is the same kind of work as your target roles, so "data engineer" also finds "analytics engineer". Only titles that pass your other filters are read, and each is read once until you change your roles. Of all related titles, only the 10 to 20 that best fit your confirmed facts are kept; Settings lists them. This and the web searches share a daily limit, $0.25 unless you change it, under **Settings, Job filters**.
 
 ### Visa sponsorship filter
 

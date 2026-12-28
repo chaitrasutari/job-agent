@@ -259,7 +259,7 @@ def read_board(client, line, cfg, known=frozenset()):
     def keep(r):
         """What to remember of one job. The long text is let go of when the job is dropped."""
         if reason := basic_filter(_as_job(r), cfg):
-            unread = reason == OTHER_ROLE and not titles.verdict(r["title"], cfg)
+            unread = reason == OTHER_ROLE and titles.verdict(r["title"], cfg) != "no"
             return {"external_id": r["external_id"], "dropped": True} | ({"unread": r["title"]} if unread else {})
         if is_known(r):
             return {k: v for k, v in r.items() if k != "description"}  # its text is saved already
@@ -314,7 +314,7 @@ def all_boards(cfg):
 
 
 def _sweep(client, boards, cfg, problems, related=False):
-    """Read these boards and save the matching jobs. Returns {title the AI has not read: boards that have it}."""
+    """Read these boards and save the matching jobs. Returns {title that may still turn out to fit: boards that have it}."""
     known, own, unread = set(Job.objects.values_list("source", "board", "external_id")), set(cfg.lines(cfg.boards)), {}
     busy = {k[:2] for k in known}
     with activity.doing("search", f"0 of {len(boards):,} companies") as row:
@@ -358,7 +358,7 @@ def discover():
     cfg, before = Config.load(), Job.objects.count()
     with httpx.Client(timeout=60, headers={"User-Agent": "job-agent-poc"}) as client:
         problems = companies.refresh(client, cfg)
-        titles.table(cfg)  # loaded here, before the readers' threads start
+        problems += titles.choose(cfg)  # also loads the known titles, before the readers' threads start
         if boards := all_boards(cfg):
             dead = []
             unread = _sweep(client, boards, cfg, dead)
@@ -399,7 +399,7 @@ def basic_filter(job, cfg):
     if hit := _has(cfg.lines(cfg.exclude_titles), title):
         return f"Title has an excluded word: {hit}"
     other = cfg.lines(cfg.target_titles) and not titles.exact(title, cfg) and titles.verdict(title, cfg)
-    if other == "no":  # most jobs, so this comes first
+    if other in ("no", "weak"):  # most jobs, so this comes first
         return OTHER_ROLE
     if not place_ok(job, cfg):
         return "Location does not match"
