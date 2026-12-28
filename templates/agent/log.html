@@ -1,10 +1,11 @@
 {% extends "agent/base.html" %}
 {% block title %}Log | Job agent{% endblock %}
-{% block main %}<div class="cmd">watch agent</div>
-{% include "agent/_live_box.html" %}
-<section class="pane" id="pane" tabindex="-1">{% if line %}{% include "agent/_log_line.html" %}{% endif %}</section>
+{% block main %}<div class="watch"><div><div class="cmd">watch agent</div>
+{% include "agent/_live_box.html" %}</div>
+<div class="side"><div class="cmd">log</div><div class="scroll" tabindex="0" role="region" aria-label="Log lines"><div id="lines">{{ lines }}</div></div>
+<section class="pane" id="pane" tabindex="-1">{% if line %}{% include "agent/_log_line.html" %}{% else %}<div class="cmd">open</div><div class="m">Click a line above. An AI line, such as score, resume or letter, shows what was sent, what came back and the AI's reasoning in short.</div>{% endif %}</section></div></div>
 <script>
-{const off=Date.now()/1000-{{ clock|stringformat:".3f" }};let open='';
+{const off=Date.now()/1000-{{ clock|stringformat:".3f" }};let open='{% if line %}line-{{ line.pk }}{% endif %}';
 const tick=()=>document.querySelectorAll('[data-since]').forEach(e=>{const s=Math.max(0,Math.round(Date.now()/1000-off-e.dataset.since));e.textContent=s<60?s+' s':Math.floor(s/60)+' min '+s%60+' s'});
 const mark=()=>{const a=open&&document.getElementById(open);if(a)a.setAttribute('aria-current','true')};
 document.addEventListener('click',e=>{const a=e.target.closest('.jobs a');if(a)open=a.id});

@@ -84,7 +84,7 @@ class Pages(TestCase):
             self.assertEqual((marks["write_resume"], marks["write_letter"], marks["fact_check"], marks["search"]), ("done", "now", "", ""))
             v = body.split("?v=")[1].split('"')[0]
             self.assertEqual(self.client.get(f"/log/live/?v={v}").status_code, 204)
-        self.assertEqual(self.client.get(f"/log/live/?v={v}").status_code, 200)
+        self.assertContains(self.client.get(f"/log/live/?v={v}"), 'id="lines" hx-swap-oob="true"')
         self.assertEqual(activity.now()["stage"], "write_letter")  # between two steps, the job is still shown
         Application.objects.update(status="ready", claimed_at=None)
         self.assertIsNone(activity.now())

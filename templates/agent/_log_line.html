@@ -1,9 +1,10 @@
+{% if line.state == "running" %}<div hx-get="{% url 'log_line' line.pk %}" hx-trigger="every 2s [!document.hidden]" hx-target="#pane" hx-swap="innerHTML"></div>{% endif %}
 <div class="cmd">open line {{ line.pk }}</div>
 <div class="row1"><h1>{{ line.what.name|capfirst }}{% if line.job %}: {{ line.job.title }}, {{ line.job.company }}{% endif %}</h1><span class="st {% if line.state == 'stopped' %}warn{% elif line.state == 'failed' %}bad{% else %}good{% endif %}">{{ line.get_state_display }}</span></div>
 <div>{{ line.text }}</div>
 <div class="m">{{ line.created_at|date:"M j, H:i:s" }}{% if line.seconds %} &nbsp; took {{ line.seconds|floatformat:1 }} s{% endif %}{% if line.call %} &nbsp; {{ line.call.model }} &nbsp; {{ line.call.tokens_in }} tokens in, {{ line.call.tokens_out }} out &nbsp; ${{ line.call.cost|floatformat:4 }}{% endif %} &nbsp; {% if line.application %}<a href="{% url 'detail' line.application_id %}">Open application</a> &nbsp; {% endif %}<a class="back" href="#list">Back to log</a></div>
 {% if line.sent %}
-<h2>AI reasoning, in short</h2>{% if line.thinking %}<div class="jd">{{ line.thinking }}</div>{% else %}<div class="m">{% if line.state == "running" %}Still working. Open this line again when it is done.{% else %}The AI gave no reasoning summary for this one.{% endif %}</div>{% endif %}
+<h2>AI reasoning, in short</h2>{% if line.thinking %}<div class="jd">{{ line.thinking }}</div>{% else %}<div class="m">{% if line.state == "running" %}Still working. This fills in when it is done.{% else %}The AI gave no reasoning summary for this one.{% endif %}</div>{% endif %}
 {% if line.got %}<h2>What came back</h2><div class="jd">{{ line.got }}</div>{% endif %}
 <h2>What was sent</h2><div class="jd">{{ line.sent }}</div>
 <div class="m mt-3">Kept for 30 days in your own database, then deleted.</div>

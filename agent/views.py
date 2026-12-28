@@ -172,8 +172,9 @@ def _live(request):
     cur, cfg = activity.now(), Config.load()
     alive = bool(cfg.heartbeat and cfg.heartbeat > timezone.now() - timedelta(minutes=15))
     body = render_to_string("agent/_live.html", {
-        "current": cur, "idle": "" if cur else activity.idle(cfg, alive, pipeline.ready_to_run()), "flow": activity.flow(cur), "lines": lines})
-    return {"live": body, "version": hashlib.sha256(body.encode()).hexdigest()[:16]}
+        "current": cur, "idle": "" if cur else activity.idle(cfg, alive, pipeline.ready_to_run()), "flow": activity.flow(cur)})
+    rows = render_to_string("agent/_log_list.html", {"lines": lines})
+    return {"live": body, "lines": rows, "version": hashlib.sha256((body + rows).encode()).hexdigest()[:16]}
 
 
 def log(request, pk=None):

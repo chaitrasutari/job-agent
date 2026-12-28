@@ -48,8 +48,10 @@ label.l,.l{display:block;margin:1rem 0 .1rem;color:var(--text)}input[type=checkb
 body:not(:has(#list)) .back{display:none}
 @media(max-width:800px){.pane .table{display:block;overflow-x:auto}.pane form.d-flex,.pane form>.d-flex{flex-wrap:wrap}.form-select,.form-control{max-width:100%}.pane form .form-select.w-auto,.pane form .form-control{flex:1 1 100%}.row1{flex-wrap:wrap}}
 .pick{display:flex;flex-wrap:wrap;align-items:center;gap:0 1.5rem;position:sticky;top:0;z-index:1;background:var(--bg);padding:.4rem 0;border-bottom:1px solid var(--line)}
-/* live log */
-.flow{max-width:980px}.flow h2{margin:1.25rem 0 .25rem}.flow ol{list-style:none;margin:0;padding:0}.flow li{display:grid;grid-template-columns:2.4rem 7.5rem minmax(0,1fr) auto;gap:0 .75rem;color:var(--mut)}
-.flow .n{color:var(--text)}.flow .k{white-space:pre}.flow .done .k{color:var(--good)}.flow .now{background:#16201a}.flow .now .k,.flow .now .n{color:var(--good);font-weight:700}.flow .now .a{color:var(--ink)}
-.flow .w{text-align:right}.flow .w a:not(.warn){color:var(--text)}.now>b{overflow-wrap:anywhere}.log td{overflow-wrap:anywhere}
-@media(max-width:800px){.flow li{grid-template-columns:2.4rem minmax(0,1fr) auto}.flow .a{grid-column:2/-1;grid-row:2}}
+/* live log: stage map on the left, log and the opened line beside it */
+.flow h2{margin:1.25rem 0 .25rem}.flow ol{list-style:none;margin:0;padding:0}.flow li{display:grid;grid-template-columns:2.4rem minmax(0,1fr) auto;gap:0 .75rem;color:var(--mut);padding:.1rem 0}
+.flow .n{color:var(--text)}.flow .a{grid-column:2/-1;grid-row:2;font-size:.8125rem}.flow .k{white-space:pre}.flow .done .k{color:var(--good)}.flow .now{background:#16201a}.flow .now .k,.flow .now .n{color:var(--good);font-weight:700}.flow .now .a{color:var(--ink)}
+.flow .w{text-align:right}.flow .w a:not(.warn){color:var(--text)}.now>b{overflow-wrap:anywhere}.log td{overflow-wrap:anywhere}.log .num{white-space:nowrap}.log .for{display:block;color:var(--mut)}
+.scroll{overflow-y:auto;max-height:60vh}.log thead th{position:sticky;top:0;background:var(--bg)}.side .jd{max-height:none;overflow-wrap:anywhere}
+@media(min-width:1001px){body:has(.watch){max-width:1800px}.watch{display:grid;grid-template-columns:minmax(19rem,2fr) minmax(0,5fr);gap:0 3rem;align-items:start}
+.side{position:sticky;top:0;height:100vh;display:flex;flex-direction:column;padding-bottom:1rem}.side .scroll{flex:2 1 0;max-height:none}.side .pane{flex:3 1 0;overflow-y:auto;border-top:1px solid var(--line)}.side .pane .cmd{margin-top:1rem}.side .back{display:none}}
