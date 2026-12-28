@@ -3,30 +3,29 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}Job agent{% endblock %}</title>
-<script>document.documentElement.dataset.bsTheme = localStorage.theme || 'dark'</script>
 <link rel="stylesheet" href="{% static 'vendor/bootstrap.min.css' %}"><link rel="stylesheet" href="{% static 'app.css' %}">
 <script src="{% static 'vendor/htmx.min.js' %}" defer></script>
 </head>
 <body>
-<header class="bar">
-  <div><a href="{% url 'applied' %}"><b>jobs</b></a> /{{ page }}</div>
-  <div class="d-flex gap-3 align-items-center">
-    <span>{% if cfg.live_mode %}<b class="warn">Live</b>{% else %}<b>Dry run</b> <span class="m wide-only">nothing is sent</span>{% endif %}</span>
-    <span>{% if not agent_here %}<span class="m">Agent off</span>{% elif cfg.paused %}<span class="m">Paused</span>{% elif worker_alive %}<span class="good">Running</span>{% else %}<span class="bad">Worker not running</span>{% endif %}</span>
-    {% if agent_here %}<form method="post" action="{% if cfg.paused %}{% url 'control' 'start' %}{% else %}{% url 'control' 'pause' %}{% endif %}">{% csrf_token %}<button class="btn btn-sm btn-outline-{% if cfg.paused %}primary{% else %}warning{% endif %} py-0">{% if cfg.paused %}Start{% else %}Pause{% endif %}</button></form>{% endif %}
-  </div>
-</header>
-<div class="bar bar2">
-  <div class="stats">{% block stats %}{% endblock %}</div>
-  <nav aria-label="Pages">{% for key, label, n in nav %}<a href="{% url key %}"{% if key == page %} aria-current="page"{% endif %}>{{ label }}{% if n %} <span class="warn">{{ n }}</span>{% endif %}</a>{% endfor %}</nav>
-</div>
-{% if cfg.notice %}<div class="bar"><span class="warn text-wrap">{{ cfg.notice|truncatechars:300 }}</span></div>{% endif %}
+<header class="top"><a href="{% url 'applied' %}">job-agent</a>
+  <nav aria-label="Pages">{% for key, label, n in nav %}<a href="{% url key %}"{% if key == page %} aria-current="page"{% endif %}>{{ label }}{% if n %} <span class="warn">{{ n }}</span>{% endif %}</a>{% endfor %}</nav></header>
+<div class="cmd">status</div>
+<div class="stats">{% block stats %}{% endblock %}</div>
+<div class="stats"><span>{% if cfg.live_mode %}<b class="warn">Live</b>{% else %}Dry run, nothing is sent{% endif %}</span>
+  <span>{% if not agent_here %}Agent off{% elif cfg.paused %}Paused{% elif worker_alive %}<span class="good">Running</span>{% else %}<span class="bad">Worker not running</span>{% endif %}</span>
+  {% if agent_here %}<form method="post" action="{% if cfg.paused %}{% url 'control' 'start' %}{% else %}{% url 'control' 'pause' %}{% endif %}">{% csrf_token %}<button class="btn py-0{% if cfg.paused %} btn-primary{% endif %}">{% if cfg.paused %}Start{% else %}Pause{% endif %}</button></form>{% endif %}</div>
+{% if cfg.notice %}<div class="notice">{{ cfg.notice|truncatechars:300 }}</div>{% endif %}
 <main>{% block main %}{% endblock %}</main>
-<footer class="bar foot">
-  <span class="m wide-only">{% if demo_ai %}Demo AI: text is canned and costs are zero{% else %}Costs are list prices for Claude API tokens{% endif %}</span>
-  <span class="d-flex gap-3 ms-auto">{% if has_password %}<form method="post" action="{% url 'sign_out' %}">{% csrf_token %}<button class="linkbtn">Sign out</button></form>{% endif %}
-  <button class="linkbtn" onclick="const d=document.documentElement;localStorage.theme=d.dataset.bsTheme=d.dataset.bsTheme==='dark'?'light':'dark'">Light / dark</button></span>
-</footer>
-<script>document.addEventListener('click',e=>{const i=e.target.closest('.item');if(i&&!e.ctrlKey&&!e.metaKey){document.querySelectorAll('.item').forEach(x=>x.setAttribute('aria-current',x===i))}});
-document.addEventListener('htmx:afterSwap',e=>{if(e.target.id==='pane'){e.target.scrollTop=0;if(innerWidth<=800)e.target.scrollIntoView()}})</script>
+<form class="ask" id="ask"><label for="ask-in" aria-label="Type a page name, or find and a word">~ $</label><input id="ask-in" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="queue, costs, find python"><i aria-hidden="true"></i></form>
+<div class="m" id="ask-out" role="status"></div>
+<footer class="stats m mt-4"><span>{% if demo_ai %}Demo AI: text is canned and costs are zero{% else %}Costs are list prices for Claude API tokens{% endif %}</span>
+  {% if has_password %}<form method="post" action="{% url 'sign_out' %}">{% csrf_token %}<button class="linkbtn">Sign out</button></form>{% endif %}</footer>
+<script>
+document.addEventListener('click',e=>{const r=e.target.closest('.jobs tbody tr');if(!r)return;const a=r.querySelector('a');if(!e.target.closest('a'))return a.click();if(!e.ctrlKey&&!e.metaKey)document.querySelectorAll('.jobs a').forEach(x=>x.setAttribute('aria-current',x===a))});
+document.addEventListener('htmx:afterSwap',e=>{if(e.target.id==='pane'){e.target.scrollIntoView();e.target.focus({preventScroll:true})}});
+document.getElementById('ask').addEventListener('submit',e=>{e.preventDefault();const box=document.getElementById('ask-in'),t=box.value.trim().toLowerCase(),out=document.getElementById('ask-out');if(!t)return;
+  const pages=[...document.querySelectorAll('.top nav a')],p=pages.find(a=>a.firstChild.textContent.trim().toLowerCase().startsWith(t));
+  if(p)location.href=p.href;else if(t.startsWith('find '))location.href='{% url 'funnel' %}?q='+encodeURIComponent(t.slice(5).trim())+'#jobs';
+  else out.textContent='No such command. Try: '+pages.map(a=>a.firstChild.textContent.trim().toLowerCase()).join(', ')+', or find and a word.'});
+</script>
 </body></html>

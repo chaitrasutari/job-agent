@@ -3,14 +3,12 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
 <title>Sign in | Job agent</title>
-<script>document.documentElement.dataset.bsTheme = localStorage.theme || 'dark'</script>
 <link rel="stylesheet" href="{% static 'vendor/bootstrap.min.css' %}"><link rel="stylesheet" href="{% static 'app.css' %}">
 </head>
-<body>
-<header class="bar"><b>jobs</b></header>
-<main><section class="pane"><form method="post" action="{% url 'sign_in' %}" style="max-width:340px">{% csrf_token %}<input type="hidden" name="next" value="{{ next }}">
-<h1>Sign in</h1>
-<label class="l" for="pw">Dashboard password</label><input class="form-control" type="password" name="password" id="pw" autocomplete="current-password" required autofocus{% if wrong %} aria-describedby="err" aria-invalid="true"{% endif %}>
-{% if wrong %}<div class="bad mt-1" id="err" role="alert">That password is not right. Try again.</div>{% endif %}
-<button class="btn btn-primary btn-sm mt-3">Sign in</button></form></section></main>
-</body></html>
+<body><main class="signin">
+<h1 class="fs-6">job-agent</h1><div class="m">Locked. Enter your password.</div>
+<form method="post" action="{% url 'sign_in' %}">{% csrf_token %}<input type="hidden" name="next" value="{{ next }}">
+<div class="f"><label for="pw">password:</label><input class="form-control" type="password" name="password" id="pw" autocomplete="current-password" required autofocus{% if wrong %} aria-describedby="err" aria-invalid="true"{% endif %}></div>
+{% if wrong %}<div class="bad mt-2" id="err" role="alert">Wrong password. Try again.</div>{% endif %}
+<button class="btn btn-primary mt-3">sign in</button></form>
+</main></body></html>

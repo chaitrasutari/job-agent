@@ -1,7 +1,8 @@
+<div class="cmd">open {{ job.company|lower }}</div>
 <div class="row1"><h1>{{ job.title }}</h1>{% include "agent/_status.html" with a=app %}</div>
 <div>{{ job.company }}, {{ job.location|default:"location not stated" }}{% if job.salary %} <span class="good">{{ job.salary }}</span>{% endif %}</div>
-<div class="m">Fit {{ job.fit_score|default:"–" }} &nbsp; Cost ${{ app_cost|floatformat:3 }} &nbsp; {% if app.intent_at %}Sent {{ app.intent_at|date:"M j, Y H:i" }}{% if app.sent_by_user %} by you{% endif %} &nbsp; {% endif %}<a href="{{ job.url }}" target="_blank" rel="noopener noreferrer">Open job post</a></div>
-{% if job.sponsorship %}<div>{% if job.sponsorship == "yes" %}<span class="good">[Sponsors visas]</span>{% elif job.sponsorship == "likely" %}<span class="good">[Likely sponsors]</span>{% else %}<span class="warn">[No sponsorship]</span>{% endif %} <span class="m">{{ job.sponsorship_note }}</span></div>{% endif %}
+<div class="m">Fit {{ job.fit_score|default:"–" }} &nbsp; Cost ${{ app_cost|floatformat:3 }} &nbsp; {% if app.intent_at %}Sent {{ app.intent_at|date:"M j, Y H:i" }}{% if app.sent_by_user %} by you{% endif %} &nbsp; {% endif %}<a href="{{ job.url }}" target="_blank" rel="noopener noreferrer">Open job post</a> &nbsp; <a class="back" href="#list">Back to list</a></div>
+{% if job.sponsorship %}<div>{% if job.sponsorship == "yes" %}<span class="good">Sponsors visas.</span>{% elif job.sponsorship == "likely" %}<span class="good">Likely sponsors.</span>{% else %}<span class="warn">No sponsorship.</span>{% endif %} <span class="m">{{ job.sponsorship_note }}</span></div>{% endif %}
 {% if job.found_via %}<div class="m">Found through {{ job.found_via }}</div>{% endif %}
 
 {% if app.block_reason %}<div class="notice{% if app.status == 'failed' %} bad-n{% endif %}">{{ app.block_reason }}</div>{% endif %}
@@ -34,8 +35,8 @@
 {% if hold %}<p class="m">Not sending now: {{ hold }}.</p>{% endif %}
 
 {% if job.fit_reasons or job.fit_gaps or app.gaps %}<h2>Fit</h2>
-<div class="row"><div class="col-md-6"><div class="m">Why it fits</div><ul class="ps-3 mb-2">{% for r in job.fit_reasons %}<li>{{ r }}</li>{% endfor %}</ul></div>
-<div class="col-md-6"><div class="m">Gaps, never put on the resume</div><ul class="ps-3 mb-2">{% if app.gaps %}{% for g in app.gaps %}<li>{{ g.text }} <span class="m">[{{ g.kind }}]</span></li>{% endfor %}{% else %}{% for g in job.fit_gaps %}<li>{{ g }}</li>{% endfor %}{% endif %}</ul></div></div>{% endif %}
+<div class="row fit"><div class="col-md-6"><div class="m">Why it fits</div><ul>{% for r in job.fit_reasons %}<li>{{ r }}</li>{% endfor %}</ul></div>
+<div class="col-md-6"><div class="m">Gaps, never put on the resume</div><ul>{% if app.gaps %}{% for g in app.gaps %}<li>{{ g.text }} <span class="m">({{ g.kind }})</span></li>{% endfor %}{% else %}{% for g in job.fit_gaps %}<li>{{ g }}</li>{% endfor %}{% endif %}</ul></div></div>{% endif %}
 
 {% if app.fact_check %}<h2>Fact check</h2>
 {% if app.fact_check.ok %}<p class="good mb-0">Passed: all {{ app.fact_check.checked }} lines match your confirmed facts.</p>
@@ -47,12 +48,12 @@
 {% if resume.projects %}<b>Projects</b><ul>{% for x in resume.projects %}<li>{% include "agent/_line.html" %}</li>{% endfor %}</ul>{% endif %}
 {% if resume.skills %}<b>Skills</b> {{ resume.skills|join:", " }}{% endif %}
 {% for e in resume.education %}<div class="mt-2"><b>{{ e.title }}</b>, {{ e.employer }} <span class="m">{{ e.start }} to {{ e.end }}</span></div>{% endfor %}</div>
-<p class="hint mt-1">A blue line marks reworded text. Select it to see your original.</p>{% endif %}
+<p class="hint mt-1">~ marks reworded text. Select the line to see your original.</p>{% endif %}
 
 {% if letter %}<h2 class="row1"><span>Cover letter</span>{% if app.letter_file %}<a href="{% url 'file' app.pk 'letter' %}" target="_blank">Open PDF</a>{% endif %}</h2>
 <div class="doc">{% for x in letter %}<div class="mb-2">{% include "agent/_line.html" %}</div>{% endfor %}</div>{% endif %}
 
-{% if answers %}<h2>Form answers</h2><table class="table"><tbody>{% for q in answers %}<tr><td style="width:42%">{{ q.label }}{% if q.required %} <span class="m">[required]</span>{% endif %}</td><td>{% if q.a %}{% if q.a.value is True %}Ticked{% elif q.a.value == "letter-text" or q.a.value == "letter" %}Cover letter{% elif q.a.value == "resume" %}Custom resume{% elif q.kind == "checkboxes" %}{{ q.a.value|join:", " }}{% else %}{{ q.a.value }}{% endif %}<div class="m">{{ q.a.source }}</div>{% else %}<span class="m">Left empty</span>{% endif %}</td></tr>{% endfor %}</tbody></table>{% endif %}
+{% if answers %}<h2>Form answers</h2><table class="table"><tbody>{% for q in answers %}<tr><td style="width:42%">{{ q.label }}{% if q.required %} <span class="m">(required)</span>{% endif %}</td><td>{% if q.a %}{% if q.a.value is True %}Ticked{% elif q.a.value == "letter-text" or q.a.value == "letter" %}Cover letter{% elif q.a.value == "resume" %}Custom resume{% elif q.kind == "checkboxes" %}{{ q.a.value|join:", " }}{% else %}{{ q.a.value }}{% endif %}<div class="m">{{ q.a.source }}</div>{% else %}<span class="m">Left empty</span>{% endif %}</td></tr>{% endfor %}</tbody></table>{% endif %}
 
 {% if app.screenshot %}<h2>Form as filled</h2><a href="{% url 'file' app.pk 'form' %}" target="_blank"><img class="shot" src="{% url 'file' app.pk 'form' %}?{{ app.updated_at|date:'U' }}" alt="Screenshot of the application form" loading="lazy"></a>{% endif %}
 
@@ -60,6 +61,6 @@
 <tr><td>score</td><td></td><td></td><td></td><td class="num ps-4">${{ scoring|floatformat:4 }}</td></tr>
 {% for c in by_step %}<tr><td>{{ c.step }}</td><td class="num ps-4">{{ c.n }}</td><td class="num ps-4">{{ c.tin }}</td><td class="num ps-4">{{ c.tout }}</td><td class="num ps-4">${{ c.cost|floatformat:4 }}</td></tr>{% endfor %}</tbody></table>
 
-<h2>Step log</h2><table class="table"><tbody>{% for s in steps %}<tr><td class="m text-nowrap">{{ s.created_at|date:"M j H:i:s" }}</td><td class="text-nowrap {% if not s.ok %}bad{% endif %}">{{ s.step }}{% if not s.ok %} [stopped]{% endif %}</td><td>{{ s.detail }}{% if s.screenshot %} <a href="{% url 'shot' s.pk %}" target="_blank">Screenshot</a>{% endif %}</td><td class="num">{{ s.seconds|floatformat:1 }} s</td></tr>{% empty %}<tr><td class="m">Not started</td></tr>{% endfor %}</tbody></table>
+<h2>Step log</h2><table class="table"><tbody>{% for s in steps %}<tr><td class="m text-nowrap">{{ s.created_at|date:"M j H:i:s" }}</td><td class="text-nowrap {% if not s.ok %}bad{% endif %}">{{ s.step }}{% if not s.ok %}, stopped{% endif %}</td><td>{{ s.detail }}{% if s.screenshot %} <a href="{% url 'shot' s.pk %}" target="_blank">Screenshot</a>{% endif %}</td><td class="num">{{ s.seconds|floatformat:1 }} s</td></tr>{% empty %}<tr><td class="m">Not started</td></tr>{% endfor %}</tbody></table>
 
 <h2>Job post</h2><div class="jd">{{ job.description }}</div>

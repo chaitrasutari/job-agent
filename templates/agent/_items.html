@@ -1,7 +1,4 @@
-<div class="list" id="list">
-{% for a in items %}<a class="item" href="{% url 'detail' a.pk %}" hx-get="{% url 'detail' a.pk %}" hx-target="#pane" aria-current="{% if a.pk == chosen.pk %}true{% else %}false{% endif %}">
-  <span class="row1"><span class="t">{{ a.job.title }}</span>{% include "agent/_status.html" with a=a %}</span>
-  <span class="row1"><span>{{ a.job.company }}</span><span class="m">{% if a.intent_at %}{{ a.intent_at|date:"M j, H:i" }}{% endif %}</span></span>
-  <span class="row1 m"><span>{{ a.job.location|default:"Location not stated" }}{% if a.job.salary %} <span class="good">{{ a.job.salary }}</span>{% endif %}</span><span class="text-nowrap">fit {{ a.job.fit_score|default:"–" }} &nbsp; ${{ a.spent|default:0|floatformat:2 }}</span></span>
-</a>{% empty %}<div class="p-3 m">{{ empty }}</div>{% endfor %}
-</div>
+<div class="cmd">{{ page }}</div>
+{% if items %}<table class="table jobs" id="list"><thead><tr><th>Job</th><th class="wide-only">Company</th><th class="wide-only">Place</th><th>Status</th><th class="num wide-only">Fit</th><th class="num">Cost</th>{% if page == "applied" %}<th class="num wide-only">Sent</th>{% endif %}</tr></thead><tbody>
+{% for a in items %}<tr><td><a href="{% url 'detail' a.pk %}" hx-get="{% url 'detail' a.pk %}" hx-target="#pane" aria-current="{% if a.pk == chosen.pk %}true{% else %}false{% endif %}">{{ a.job.title }}</a><span class="co">{{ a.job.company }}</span></td><td class="wide-only">{{ a.job.company }}</td><td class="m wide-only">{{ a.job.location|default:"not stated"|truncatechars:32 }}</td><td>{% include "agent/_status.html" with a=a %}</td><td class="num wide-only">{{ a.job.fit_score|default:"–" }}</td><td class="num">${{ a.spent|default:0|floatformat:2 }}</td>{% if page == "applied" %}<td class="num m wide-only text-nowrap">{% if a.intent_at %}{{ a.intent_at|date:"M j" }}{% endif %}</td>{% endif %}</tr>
+{% endfor %}</tbody></table>{% else %}<div class="m">{{ empty }}</div>{% endif %}

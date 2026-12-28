@@ -42,7 +42,7 @@ def _list_page(request, template, items, page, **extra):
         a.why = WHY.get(a.block_kind, "")
         a.spent = (a.spent or ZERO) + scoring.get(a.job_id, ZERO)
     wanted = request.GET.get("open", "")
-    chosen = next((a for a in items if str(a.pk) == wanted), items[0] if items else None)
+    chosen = next((a for a in items if str(a.pk) == wanted), items[0] if items and page != "applied" else None)
     return render(request, template, {"items": items, "chosen": chosen, "page": page, **(_detail(chosen) if chosen else {}), **extra})
 
 
