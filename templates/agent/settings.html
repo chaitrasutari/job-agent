@@ -29,9 +29,11 @@
 
 <h2 id="facts">Resume facts</h2>
 {% if facts %}<p>The agent may only use facts you confirm. {% if unconfirmed %}<span class="warn">{{ unconfirmed }} not confirmed.</span>{% else %}<span class="good">All confirmed.</span>{% endif %}</p>
-<form method="post" action="{% url 'save' 'facts' %}">{% csrf_token %}
-{% for f in facts %}{% if f.kind != "bullet" %}{% ifchanged f.kind %}<div class="m mt-2">{{ f.get_kind_display }}</div>{% endifchanged %}{% endif %}
-<div class="fact{% if f.parent_id %} kid{% endif %}"><input type="checkbox" name="ok-{{ f.id }}" class="mt-2"{% if f.confirmed %} checked{% endif %} aria-label="Confirm this fact">
+{% if unmatched %}<p class="warn">{{ unmatched }} not found word for word in your file. Check {{ unmatched|pluralize:"it,them" }} below before you select all.</p>{% endif %}
+<form method="post" action="{% url 'save' 'facts' %}" id="facts-form">{% csrf_token %}<input type="hidden" name="all_facts" value="1">
+<div class="pick"><label><input type="checkbox" id="pick-all"> Select all</label><span class="m" id="pick-n" role="status"></span><button class="btn btn-primary btn-sm">Save</button></div>
+{% for f in facts %}{% if f.kind != "bullet" %}{% ifchanged f.kind %}<div class="m mt-3">{{ f.get_kind_display }} <button type="button" class="linkbtn good ms-2" data-pick="{{ f.kind }}">Select all</button></div>{% endifchanged %}{% endif %}
+<div class="fact{% if f.parent_id %} kid{% endif %}"><input type="checkbox" name="ok-{{ f.id }}" data-kind="{{ f.kind }}" data-id="{{ f.id }}"{% if f.parent_id %} data-job="{{ f.parent_id }}"{% endif %} class="mt-2"{% if f.confirmed %} checked{% endif %} aria-label="Confirm this fact">
 <div>{% if f.kind == "experience" or f.kind == "education" %}<div class="g"><input class="form-control" name="title-{{ f.id }}" value="{{ f.title }}" aria-label="Title or degree"><input class="form-control" name="employer-{{ f.id }}" value="{{ f.employer }}" aria-label="Employer or school"><input class="form-control" name="location-{{ f.id }}" value="{{ f.location }}" aria-label="Location" placeholder="Location"><input class="form-control" name="start-{{ f.id }}" value="{{ f.start }}" aria-label="Start"><input class="form-control" name="end-{{ f.id }}" value="{{ f.end }}" aria-label="End"></div>
 {% elif f.kind == "skill" or f.kind == "certification" %}<input class="form-control" name="text-{{ f.id }}" value="{{ f.text }}" aria-label="{{ f.get_kind_display }}">
 {% else %}<textarea class="form-control" rows="2" name="text-{{ f.id }}" aria-label="{{ f.get_kind_display }}">{{ f.text }}</textarea>{% endif %}
@@ -40,6 +42,15 @@
 <button class="linkbtn mt-1" name="delete" value="{{ f.id }}" aria-label="Delete this fact">Delete</button></div>{% endfor %}
 <div class="d-flex gap-2 mt-3"><button class="btn btn-primary btn-sm">Save</button><button class="btn btn-outline-primary btn-sm" name="confirm_all" value="1">Save and confirm all</button></div>
 <label class="l">Add a fact</label><div class="d-flex gap-2"><select class="form-select w-auto" name="new_kind" aria-label="Type"><option value="skill">Skill</option><option value="project">Project</option><option value="certification">Certification</option></select><select class="form-select w-auto" name="new_parent" aria-label="Job"><option value="">No job</option>{% for f in facts %}{% if f.kind == "experience" %}<option value="{{ f.id }}">Under {{ f.employer }}</option>{% endif %}{% endfor %}</select><input class="form-control" name="new_text" aria-label="Fact"><button class="btn btn-outline-secondary btn-sm" name="add" value="1">Add</button></div></form>
+<script>
+{const form=document.getElementById('facts-form'),all=document.getElementById('pick-all'),n=document.getElementById('pick-n'),boxes=[...form.querySelectorAll('input[name^="ok-"]')],start=boxes.map(b=>b.checked);
+const kids=b=>boxes.filter(x=>x.dataset.job===b.dataset.id);
+const show=()=>{const c=boxes.filter(b=>b.checked).length;all.checked=c===boxes.length;all.indeterminate=c>0&&c<boxes.length;n.textContent=c+' of '+boxes.length+' selected'+(boxes.some((b,i)=>b.checked!==start[i])?', not saved yet':'')};
+all.addEventListener('change',()=>{boxes.forEach(b=>b.checked=all.checked);show()});
+form.addEventListener('change',e=>{if(boxes.includes(e.target)){kids(e.target).forEach(b=>b.checked=e.target.checked);show()}});
+form.addEventListener('click',e=>{const k=e.target.dataset.pick;if(k){boxes.filter(b=>b.dataset.kind===k).forEach(b=>{b.checked=true;kids(b).forEach(x=>x.checked=true)});show()}});
+addEventListener('pageshow',show);show()}
+</script>
 {% else %}<p class="m">Upload a resume first.</p>{% endif %}
 
 <h2 id="contact">Your details</h2>

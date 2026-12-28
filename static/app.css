@@ -47,3 +47,4 @@ label.l,.l{display:block;margin:1rem 0 .1rem;color:var(--text)}input[type=checkb
 @media(max-width:800px){.wide-only{display:none!important}.jobs .co{display:block;color:var(--mut)}.fact .g{grid-template-columns:1fr;gap:.2rem}.table td,.table th{padding-right:.75rem}.btn{min-height:2.75rem}.form-control,.form-select{font-size:1rem}.top nav{gap:0 1.15rem}}
 body:not(:has(#list)) .back{display:none}
 @media(max-width:800px){.pane .table{display:block;overflow-x:auto}.pane form.d-flex,.pane form>.d-flex{flex-wrap:wrap}.form-select,.form-control{max-width:100%}.pane form .form-select.w-auto,.pane form .form-control{flex:1 1 100%}.row1{flex-wrap:wrap}}
+.pick{display:flex;flex-wrap:wrap;align-items:center;gap:0 1.5rem;position:sticky;top:0;z-index:1;background:var(--bg);padding:.4rem 0;border-bottom:1px solid var(--line)}

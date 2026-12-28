@@ -131,6 +131,17 @@ class AI(TestCase):
             with self.assertRaises(llm.AIError):
                 self.ask(self.reply(self.GOOD, stop), self.reply(self.GOOD, stop))
 
+    def test_facts_form_keeps_ticks(self):
+        a, b, c = (Fact.objects.create(kind="skill", text=t) for t in ("Go", "SQL", "Rust"))
+        # Deleting one fact keeps the ticks and edits that were not saved yet.
+        self.client.post("/settings/facts/", {"all_facts": "1", f"ok-{a.id}": "on", f"text-{a.id}": "Golang", "delete": c.id})
+        self.assertEqual(list(Fact.objects.order_by("id").values_list("text", "confirmed")), [("Golang", True), ("SQL", False)])
+        self.client.post("/settings/facts/", {"all_facts": "1", f"ok-{a.id}": "on", f"ok-{b.id}": "on"})
+        self.assertFalse(Fact.objects.filter(confirmed=False).exists())
+        # A request without the form's facts never unticks anything.
+        self.client.post("/settings/facts/", {"delete": b.id})
+        self.assertTrue(Fact.objects.get().confirmed)
+
     def test_missing_key_is_explained(self):
         with mock.patch("anthropic.Anthropic") as c:
             c.return_value.beta.messages.create.side_effect = TypeError("Could not resolve authentication method.")

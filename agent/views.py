@@ -237,6 +237,7 @@ def settings_page(request, error="", status=200):
     ordered = [y for f in facts if not f.parent_id for y in (f, *[b for b in facts if b.parent_id == f.id])]
     return render(request, "agent/settings.html", {
         "page": "settings", "error": error, "p": p, "facts": ordered, "unconfirmed": sum(not f.confirmed for f in facts),
+        "unmatched": sum(not f.found_in_resume and not f.confirmed for f in facts),
         "missing": pipeline.ready_to_run(), "visa": [(v, NAMES.get(v.country, v.country)) for v in VisaAnswer.objects.all()],
         "countries": sorted(NAMES.items(), key=lambda x: x[1]), "saved": SavedAnswer.objects.all(),
         "links": [(k, l, getattr(p, k)) for k, l in LINKS], "foorilla_key": bool(django_settings.FOORILLA_API_KEY),
@@ -299,6 +300,13 @@ def _save_linkedin(request, d):
 
 
 def _save_facts(request, d):
+    if d.get("all_facts"):  # the whole form came along, so Delete and Add keep unsaved ticks and edits
+        for f in Fact.objects.all():
+            for field in ("text", "title", "employer", "location", "start", "end"):
+                if f"{field}-{f.id}" in d:
+                    setattr(f, field, d[f"{field}-{f.id}"].strip())
+            f.confirmed = f"ok-{f.id}" in d or bool(d.get("confirm_all"))
+            f.save()
     if d.get("delete"):
         Fact.objects.filter(pk=int(d["delete"])).delete()
     elif d.get("add"):
@@ -308,13 +316,6 @@ def _save_facts(request, d):
         parent = Fact.objects.filter(pk=d.get("new_parent") or 0, kind="experience").first()
         kind = d.get("new_kind") if d.get("new_kind") in ("skill", "project", "certification") else "skill"
         Fact.objects.create(kind="bullet" if parent else kind, parent=parent, text=text, confirmed=True, order=9999, source="you")
-    else:
-        for f in Fact.objects.all():
-            for field in ("text", "title", "employer", "location", "start", "end"):
-                if f"{field}-{f.id}" in d:
-                    setattr(f, field, d[f"{field}-{f.id}"].strip())
-            f.confirmed = f"ok-{f.id}" in d or bool(d.get("confirm_all"))
-            f.save()
     pipeline.answers_changed(facts=True)
     return "facts"
 
