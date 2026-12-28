@@ -49,6 +49,7 @@ class Sponsorship(TestCase):
             "Visa sponsorship is not available.": "no",
             "Visa sponsorship: No": "no",
             "Must be a U.S. citizen.": "no",
+            "Applicants must be U.S. persons.": "no",
             "U.S. citizenship is required for this position.": "no",
             "We offer H-1B transfers. We cannot offer new H-1B sponsorship.": "no",
             "Will you require visa sponsorship?": "",

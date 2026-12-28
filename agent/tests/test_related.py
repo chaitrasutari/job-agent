@@ -10,9 +10,10 @@ import httpx2
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
-from agent.models import AICall, Activity, Board, CompanyBoard, Config, Job, TitleMatch
-from agent.services import companies, feeds, pipeline, titles
+from agent.models import AICall, Activity, Board, CompanyBoard, Config, Job, Sponsor, TitleMatch
+from agent.services import companies, feeds, pipeline, sponsorship, titles
 from agent.services.llm import AIUnavailable
+from agent.services.places import in_country
 from agent.services.schemas import TitlePicks
 
 
@@ -115,7 +116,7 @@ class Companies(TestCase):
         if "/gone" in r.url.path:
             return httpx.Response(404)
         return httpx.Response(200, json=[{"id": "1", "text": "Chef", "hostedUrl": "http://x", "applyUrl": "http://x"}] if "lever" in r.url.host else {"jobs": [
-            {"id": 1, "title": "Chef", "location": {"name": "Austin"}, "jobUrl": "http://x"}]})
+            {"id": 1, "title": "Chef", "location": "Austin" if "ashby" in r.url.host else {"name": "Austin"}, "jobUrl": "http://x"}]})
 
     def refresh(self):
         self.calls = []
@@ -168,3 +169,45 @@ class Companies(TestCase):
         text = json.dumps([{"url": f"https://jobs.lever.co/co-{i}/1"} for i in range(9000)])
         with httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, text=text))) as client:
             self.assertEqual(len(companies.from_lists(client)[0]), 9000)
+
+
+class Places(TestCase):
+    def test_in_the_united_states(self):
+        for loc, want in {"Austin, TX": True, "San Francisco": True, "Boulder, CO": True, "Tempe AZ": True, "London, UK; New York, NY": True,
+                          "Remote (United States | Canada)": True, "Paris, Texas": True, "Bengaluru, IN": False, "Manila": False, "Remote - EMEA": False,
+                          "Toronto, Ontario": False, "Surrey, BC": False, "Remote": None, "Hybrid": None, "": None}.items():
+            with self.subTest(loc):
+                self.assertIs(in_country(loc, "US"), want)
+        self.assertTrue(in_country("HQ", "US", "US"))
+        self.assertFalse(in_country("HQ", "US", "DE"))
+
+    def test_only_the_chosen_country_is_kept(self):
+        def kept(places, remote_ok=True):
+            cfg = Config(locations=places, remote_ok=remote_ok)
+            return [x for x in ("Austin, TX", "Berlin", "Remote", "Remote - Germany", "Remote - US", "Hybrid")
+                    if not feeds.basic_filter(Job(title="T", company="C", location=x, remote="Remote" in x), cfg)]
+        self.assertEqual(kept("United States"), ["Austin, TX", "Remote", "Remote - US"])
+        self.assertEqual(kept("usa", remote_ok=False), ["Austin, TX", "Remote - US"])
+        self.assertEqual(kept("United States\nBerlin"), ["Austin, TX", "Berlin", "Remote", "Remote - US"])
+        self.assertEqual(kept("Germany"), ["Berlin", "Remote", "Remote - Germany"])
+        self.assertEqual(kept("Berlin", remote_ok=False), ["Berlin"])
+        self.assertEqual(len(kept("")), 6)
+
+    def test_scored_jobs_elsewhere_are_not_queued(self):
+        Config.objects.create(pk=1, locations="United States", sponsor_filter="any")
+        for i, place in enumerate(("Berlin", "Austin, TX")):
+            Job.objects.create(source="x", board="x", external_id=i, company="C", title="T", location=place, status="matched", fit_score=90, url="http://x", apply_url="http://x")
+        self.assertEqual(pipeline.queue_matches(), 1)
+        self.assertEqual(Job.objects.get(status="skipped").skip_reason, "Location does not match")
+
+    def test_ashby_offices(self):
+        job = {"id": "1", "title": "T", "jobUrl": "http://x", "location": "HQ", "address": {"postalAddress": {"addressCountry": "USA"}}}
+        with httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, json={"jobs": [
+                job, {**job, "location": "London", "secondaryLocations": [{"location": "New York"}]}]}))) as client:
+            self.assertEqual([(r["location"], r["country"]) for r in feeds.ashby(client, "x")], [("HQ", "US"), ("London; New York", "")])
+
+    def test_sponsorship_when_a_job_is_open_in_several_countries(self):
+        Sponsor.objects.create(key="acme", country="US", note="Has sponsored")
+        cfg = Config()
+        self.assertEqual(sponsorship.block(Job(company="Acme", location="London; New York"), cfg), "")
+        self.assertNotEqual(sponsorship.block(Job(company="Acme", location="London; Paris"), cfg), "")

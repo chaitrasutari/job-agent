@@ -9,6 +9,7 @@ import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from decimal import Decimal
+from functools import lru_cache
 
 from django.conf import settings
 from django.db import connection
@@ -40,6 +41,7 @@ def _full(title):
     return re.sub(r"\s+", " ", title.lower()).strip()[:200]
 
 
+@lru_cache(20_000)
 def _head(title):
     t = re.sub(r"[(\[][^)\]]*[)\]]", " ", _full(title))
     t = re.split(r"\s+[-–—|@]\s+|[,;:|]", t.strip(" -–—,;:|"))[0].strip()

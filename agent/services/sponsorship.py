@@ -3,6 +3,8 @@ import re
 
 from agent.models import Sponsor
 
+from .places import countries_in
+
 VISA = (r"visas?\b|h-?1-?b\b|h1-?b\b|immigration|work (authori[sz]ation|permit)s?|green card|employment|sponsorship|"
         r"candidates?|applicants?|relocat")
 NEVER = re.compile(
@@ -33,6 +35,8 @@ def _sentences(text):
 
 def read_post(text):
     """-> ('yes' | 'no' | '', the sentence that says so)"""
+    if not re.search("sponsor|citizen|person", text or "", re.I):  # most posts, and the check below is slow
+        return "", ""
     yes = no = ""
     for s in _sentences(text):
         if NEVER.search(s) and (re.search(VISA, s, re.I) or "citizen" in s.lower()):
@@ -53,8 +57,15 @@ def assess(job, cfg):
     k = key(job.company)
     if k and k in {key(x) for x in cfg.lines(cfg.sponsor_companies)}:
         return "likely", "On your list of companies that sponsor"
-    row = Sponsor.objects.filter(key=k, country=job.country).first() if k and job.country else None
-    return ("likely", row.note) if row else ("", "")
+    # A job open in several countries counts when the company sponsors in one of them.
+    where = {job.country} if job.country else countries_in(job.location)
+    if not (k and where):
+        return "", ""
+    if known := getattr(cfg, "known_sponsors", None):
+        note = next((known[k, c] for c in sorted(where) if (k, c) in known), "")
+    else:
+        note = Sponsor.objects.filter(key=k, country__in=where).order_by("country").values_list("note", flat=True).first()
+    return ("likely", note) if note else ("", "")
 
 
 def block(job, cfg):

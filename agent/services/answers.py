@@ -129,7 +129,7 @@ def resolve(app, questions):
             pending.append({**q, "why": why if value in (None, "") else f"Your saved answer '{value}' does not match this form's choices."})
 
     def visa(q, kind):
-        named = countries_in(q["label"])
+        named = set(countries_in(q["label"]))
         if named:
             country = named.pop() if len(named) == 1 else ""
         elif re.search(r"previous (response|question|answer)|you (have )?(selected|chose|listed)|question above|above (question|location)", q["label"], re.I):

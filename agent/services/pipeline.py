@@ -2,6 +2,7 @@
 import logging
 import threading
 import time
+from collections import defaultdict
 from contextlib import contextmanager
 from datetime import timedelta
 
@@ -10,13 +11,13 @@ from django.db import transaction
 from django.db.models import F, Q
 from django.utils import timezone
 
-from agent.models import Application, Config, Fact, Job, StepLog
+from agent.models import Application, Config, Fact, Job, Sponsor, StepLog
 
 from . import activity
 from . import answers as qa
 from . import browser as web
 from . import documents, sponsorship, titles, writing
-from .feeds import discover, hard_filter
+from .feeds import discover, hard_filter, place_ok
 from .llm import AIError, AIUnavailable
 
 log = logging.getLogger(__name__)
@@ -58,15 +59,21 @@ def set_status(app, status, kind="", reason="", pending=None):
 
 def filter_new(cfg):
     """Skip new jobs that miss the user's filters. Returns the ones kept, target roles first, then newest."""
-    kept, fresh = [], Job.objects.filter(status=Job.Status.NEW).order_by("-posted_at", "-id")
+    kept, results, fresh = [], defaultdict(list), Job.objects.filter(status=Job.Status.NEW).order_by("-posted_at", "-id")
     if n := fresh.count():
+        # Read once, and jobs with the same result are saved together: a query or two per job is slow on a small server.
+        cfg.known_sponsors = {(k, c): note for k, c, note in Sponsor.objects.values_list("key", "country", "note")}
         with activity.doing("filter") as line:
             for job in fresh.iterator(chunk_size=200):
                 if reason := hard_filter(job, cfg):
                     job.status, job.skip_reason = Job.Status.SKIPPED, reason[:300]
                 else:
                     kept.append(job)
-                job.save(update_fields=["status", "skip_reason", "sponsorship", "sponsorship_note"])
+                results[job.status, job.skip_reason, job.sponsorship, job.sponsorship_note].append(job.pk)
+            with transaction.atomic():
+                for (status, reason, sponsors, note), pks in results.items():
+                    Job.objects.filter(pk__in=pks).update(status=status, skip_reason=reason, sponsorship=sponsors, sponsorship_note=note)
+            del cfg.known_sponsors
             line.text = f"{n:,} checked, {len(kept):,} kept"
     # Scoring costs more than searching, so titles the user wrote go before related ones.
     return sorted(kept, key=lambda j: not titles.exact(j.title, cfg))
@@ -119,9 +126,9 @@ def search_and_score():
 def queue_matches():
     """Queue the best matches: one day's worth when live, a full review batch in dry run."""
     cfg = Config.load()
-    # The sponsorship setting may have changed since these were scored.
+    # The sponsorship and location settings may have changed since these were scored.
     for j in Job.objects.filter(status=Job.Status.MATCHED, application__isnull=True):
-        if reason := sponsorship.block(j, cfg):
+        if reason := sponsorship.block(j, cfg) or ("" if place_ok(j, cfg) else "Location does not match"):
             j.status, j.skip_reason = Job.Status.SKIPPED, reason
         j.save(update_fields=["status", "skip_reason", "sponsorship", "sponsorship_note"])
     room = (cfg.daily_limit if cfg.live_mode else DRY_RUN_BATCH) - Application.objects.filter(status__in=[S.QUEUED, S.WORKING, S.READY, S.APPROVED]).count()

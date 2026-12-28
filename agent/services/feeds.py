@@ -6,10 +6,11 @@ import logging
 import re
 import threading
 import time
-from collections import deque
-from concurrent.futures import ThreadPoolExecutor
+from collections import defaultdict
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from datetime import datetime, timezone as tz
 from html.parser import HTMLParser
+from itertools import islice
 from pathlib import Path
 from urllib.parse import quote
 
@@ -22,12 +23,13 @@ from django.utils.dateparse import parse_datetime
 from agent.models import Application, Board, CompanyBoard, Config, Job
 
 from . import activity, sponsorship, titles
-from .places import country_of
+from .places import country_code, country_of, in_country
 
 log = logging.getLogger(__name__)
 # Companies whose public boards had open jobs in December 2026, on the job systems the agent can fill in.
 ALL_BOARDS = (Path(__file__).parent.parent / "boards.txt").read_text().splitlines()
 READERS = 4  # boards read at once
+LONGEST = 1500  # jobs; the texts of a longer list are fetched one by one, as they would not fit in a small server's memory
 LONG_LIST = threading.Lock()  # lists with every job's full text are large, so only one is held at a time
 OTHER_ROLE = "Title is not one of your target roles"
 BLOCK = {"p", "div", "li", "br", "h1", "h2", "h3", "h4", "ul", "ol", "tr"}
@@ -83,7 +85,8 @@ def _get(client, url, params=None):
 def greenhouse(client, board, short=False):
     """`short` reads the small list and fetches a job's text only when it is asked for."""
     base = f"https://boards-api.greenhouse.io/v1/boards/{quote(board)}/jobs"
-    r = _get(client, base, params={} if short else {"content": "true"})
+    jobs = _get(client, base, params={} if short else {"content": "true"}).json()["jobs"]
+    jobs.reverse()
 
     def text(j):
         if "content" not in j:
@@ -91,7 +94,8 @@ def greenhouse(client, board, short=False):
             j = one.json()
         return to_text(html.unescape(j.get("content") or ""))
 
-    for j in r.json()["jobs"]:
+    while jobs:  # each one is let go of when it is done
+        j = jobs.pop()
         page = f"https://job-boards.greenhouse.io/{quote(board)}/jobs/{j['id']}"
         # Employers with their own careers site redirect that page; Greenhouse's embed address shows its form directly.
         own = "greenhouse.io" not in (j.get("absolute_url") or "greenhouse.io")
@@ -143,7 +147,10 @@ def ashby(client, board):
         comp = j.get("compensation") or {}
         pay = [c for t in comp.get("compensationTiers") or [] for c in t.get("components") or []
                if c.get("compensationType") == "Salary" and c.get("maxValue")]
-        yield dict(external_id=j["id"], company=pretty(board), title=j["title"].strip(), location=j.get("location") or "",
+        offices = [j.get("location") or "", *(x.get("location") or "" for x in j.get("secondaryLocations") or [])]
+        country = ((j.get("address") or {}).get("postalAddress") or {}).get("addressCountry") or ""
+        yield dict(external_id=j["id"], company=pretty(board), title=j["title"].strip(), location="; ".join(dict.fromkeys(filter(None, offices))),
+                   country=country_code(country) if len(offices) == 1 else "",
                    remote=bool(j.get("isRemote")), description=lambda j=j: j.get("descriptionPlain") or to_text(j.get("descriptionHtml")),
                    url=j["jobUrl"], apply_url=j.get("applyUrl") or j["jobUrl"],
                    salary=comp.get("compensationTierSummary") or "",
@@ -202,8 +209,9 @@ def parse_board(line):
 
 def save_rows(source, board, rows, via="", company="", keep=None):
     """Update one board's jobs; `keep` picks which unknown ones to add. Returns how many are new."""
-    new, seen = 0, {str(r["external_id"]) for r in rows}
-    old = set(Job.objects.filter(source=source, board=board).values_list("external_id", flat=True))
+    seen = {str(r["external_id"]) for r in rows}
+    old = {j.external_id: j for j in Job.objects.filter(source=source, board=board).defer("description")}
+    new, changed, fields = {}, {}, set()
     for row in rows:
         ext = str(row["external_id"])
         if row.get("dropped") or keep and ext not in old and not keep(row):
@@ -218,18 +226,28 @@ def save_rows(source, board, rows, via="", company="", keep=None):
         for k, v in vals.items():
             if isinstance(v, str):
                 vals[k] = v.replace("\x00", "")[:Job._meta.get_field(k).max_length]
-        _, made = Job.objects.update_or_create(source=source, board=board, external_id=ext, defaults=vals, create_defaults=vals | {"found_via": via})
-        new += made
+        if job := old.get(ext):
+            for k, v in vals.items():
+                if k == "description" or getattr(job, k) != v:
+                    setattr(job, k, v)
+                    fields.add(k)
+                    changed[ext] = job
+        else:
+            new[ext] = Job(source=source, board=board, external_id=ext, found_via=via, **vals)
+    # Saved together: one query per job is most of the work on a small server.
+    Job.objects.bulk_create(new.values(), batch_size=200)
+    if changed:
+        Job.objects.bulk_update(changed.values(), fields, batch_size=200)
     if rows:  # an empty reply may be a hiccup, so do not close everything over it
         gone = Job.objects.filter(source=source, board=board).exclude(external_id__in=seen).exclude(status=Job.Status.CLOSED)
         Application.objects.filter(job__in=gone, status__in=["queued", "ready", "approved", "needs_you"]).update(
             status="failed", block_kind="closed", block_reason="The employer closed this posting.")
         gone.update(status=Job.Status.CLOSED, skip_reason="Posting closed")
-    return new
+    return len(new)
 
 
 def _as_job(r):
-    return Job(company=r["company"], title=r["title"], location=r["location"], salary=r.get("salary", ""), salary_max=r.get("salary_max"),
+    return Job(company=r["company"], title=r["title"], location=r["location"], country=(r.get("country") or "").upper(), salary=r.get("salary", ""), salary_max=r.get("salary_max"),
                remote=bool(r.get("remote")) or "remote" in r["location"].lower())
 
 
@@ -238,27 +256,28 @@ def read_board(client, line, cfg, known=frozenset()):
     source, board = parse_board(line)
     is_known = lambda r: (source, board, str(r["external_id"])) in known
 
-    def keep(rows):
-        """Goes through the jobs one at a time and lets go of the long texts of those that are dropped."""
-        for r in rows:
-            if reason := basic_filter(_as_job(r), cfg):
-                unread = reason == OTHER_ROLE and not titles.verdict(r["title"], cfg)
-                yield {"external_id": r["external_id"], "dropped": True} | ({"unread": r["title"]} if unread else {})
-            elif is_known(r):
-                yield {k: v for k, v in r.items() if k != "description"}  # its text is saved already
-            else:
-                try:
-                    yield {**r, "description": text_of(r)}
-                except httpx.HTTPError:  # its text did not load; try again next time
-                    yield {"external_id": r["external_id"], "dropped": True}
+    def keep(r):
+        """What to remember of one job. The long text is let go of when the job is dropped."""
+        if reason := basic_filter(_as_job(r), cfg):
+            unread = reason == OTHER_ROLE and not titles.verdict(r["title"], cfg)
+            return {"external_id": r["external_id"], "dropped": True} | ({"unread": r["title"]} if unread else {})
+        if is_known(r):
+            return {k: v for k, v in r.items() if k != "description"}  # its text is saved already
+        try:
+            return {**r, "description": text_of(r)}
+        except httpx.HTTPError:  # its text did not load; try again next time
+            return {"external_id": r["external_id"], "dropped": True}
 
     rows = read_short(client, source, board)
     if source == "greenhouse":
         rows = list(rows)
-        if len(rows) < 1500 and sum(not is_known(r) and not basic_filter(_as_job(r), cfg) for r in rows) > 5:
+        if sum(not is_known(r) and not basic_filter(_as_job(r), cfg) for r in rows) > 5:
+            if len(rows) > LONGEST:
+                with ThreadPoolExecutor(READERS) as pool:
+                    return source, board, list(pool.map(keep, rows))
             with LONG_LIST:
-                return source, board, list(keep(greenhouse(client, board)))  # one longer list instead of a request for each job
-    out = list(keep(rows))
+                return source, board, list(map(keep, greenhouse(client, board)))  # one longer list instead of a request for each job
+    out = list(map(keep, rows))
     return source, board, out
 
 
@@ -270,14 +289,18 @@ def read_boards(client, lines, cfg, known=frozenset()):
         except (ValueError, KeyError, TypeError, httpx.HTTPError) as e:
             return line, None, str(e)
 
+    # The job systems take turns, so a slow one does not hold up the rest or get all the requests at once.
+    groups = defaultdict(list)
+    for line in lines:
+        groups[line.partition(":")[0]].append(line)
+    lines = iter([x for _, x in sorted(((i + 0.5) / len(g), x) for g in groups.values() for i, x in enumerate(g))])
     with ThreadPoolExecutor(READERS) as pool:
-        waiting = deque()
-        for line in lines:
-            waiting.append(pool.submit(go, line))
-            if len(waiting) >= READERS * 2:
-                yield waiting.popleft().result()
+        waiting = {pool.submit(go, line) for line in islice(lines, READERS * 2)}
         while waiting:
-            yield waiting.popleft().result()
+            done, waiting = wait(waiting, return_when=FIRST_COMPLETED)
+            waiting |= {pool.submit(go, line) for line in islice(lines, len(done))}
+            while done:
+                yield done.pop().result()
 
 
 def all_boards(cfg):
@@ -353,21 +376,37 @@ def discover():
     return Job.objects.count() - before, problems
 
 
+def _has(words, text):
+    return next((w for w in words if re.search(rf"(?<!\w){re.escape(w.lower())}(?!\w)", text)), None)
+
+
+def place_ok(job, cfg):
+    """A country matches any place in it. Remote jobs pass unless they name another country."""
+    places = cfg.lines(cfg.locations)
+    countries = [c for c in map(country_code, places) if c]
+    remote = cfg.remote_ok and job.remote
+    if not places or _has([p for p in places if not country_code(p)], job.location.lower()):
+        return True
+    inside = [in_country(job.location, c, job.country) for c in countries]
+    return True in inside or remote and (not countries or None in inside)
+
+
 def basic_filter(job, cfg):
     """Company, title, place and pay: what can be checked before the full post is known."""
-    title, loc = job.title.lower(), job.location.lower()
-    has = lambda words, text: next((w for w in words if re.search(rf"(?<!\w){re.escape(w.lower())}(?!\w)", text)), None)
-    if hit := has(cfg.lines(cfg.blocked_companies), job.company.lower()):
+    title = job.title.lower()
+    if hit := _has(cfg.lines(cfg.blocked_companies), job.company.lower()):
         return f"Company on your avoid list: {hit}"
-    if hit := has(cfg.lines(cfg.exclude_titles), title):
+    if hit := _has(cfg.lines(cfg.exclude_titles), title):
         return f"Title has an excluded word: {hit}"
-    places = cfg.lines(cfg.locations)
-    if places and not has(places, loc) and not (cfg.remote_ok and job.remote):
+    other = cfg.lines(cfg.target_titles) and not titles.exact(title, cfg) and titles.verdict(title, cfg)
+    if other == "no":  # most jobs, so this comes first
+        return OTHER_ROLE
+    if not place_ok(job, cfg):
         return "Location does not match"
     if cfg.min_salary and job.salary_max and job.salary_max < cfg.min_salary:
         return f"Top salary is below your minimum ({job.salary})"
     # Last, so that only titles that pass everything else are read by the AI.
-    if cfg.lines(cfg.target_titles) and not titles.exact(title, cfg) and titles.verdict(title, cfg) != "yes":
+    if other == "":
         return OTHER_ROLE
     return ""
 

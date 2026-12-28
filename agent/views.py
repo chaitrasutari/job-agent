@@ -272,7 +272,7 @@ LIMITS = [("daily_limit", "Applications per day", 1, 10), ("cooldown_days", "Day
           ("search_hours", "Hours between searches", 1, 168)]
 FILTERS = [("target_titles", "Target roles", "One per line. With the AI off for titles, a job title must contain one of these."),
            ("exclude_titles", "Skip titles containing", "One per line, such as intern or manager."),
-           ("locations", "Locations", "One per line. Leave empty for anywhere."),
+           ("locations", "Locations", "One per line: a country, such as United States, or a city. Leave empty for anywhere."),
            ("blocked_companies", "Companies to avoid", "One per line."),
            ("boards", "More company job boards", "Only for companies missing from the built-in list. One per line: a Greenhouse, Lever or Ashby careers link, or greenhouse:company."),
            ("sponsor_companies", "Companies you know sponsor visas", "One per line. Counts as past sponsorship."),

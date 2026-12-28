@@ -132,6 +132,7 @@ class Answers(TestCase):
         for loc, want in {"San Francisco, CA": "US", "Bengaluru, India": "IN", "Berlin": "DE", "Remote": "", "London, UK": "GB",
                           "New York or London": "", "Toronto, Canada": "CA", "Remote - US": "US", "Join us anywhere": "",
                           "Indianapolis, IN": "US", "Dublin, CA": "", "Kochi, IN": "", "Bengaluru, IN": "IN",
-                          "Berlin, DE": "DE", "Vancouver, CA": "CA", "Fresno, CA": "US", "Chicago, IL": "US", "Ottawa, IL": ""}.items():
+                          "Berlin, DE": "DE", "Vancouver, CA": "CA", "Fresno, CA": "US", "Chicago, IL": "US", "Ottawa, IL": "",
+                          "Columbus, Ohio": "US", "Sunnyvale": "US", "Savannah, Georgia": "US", "Tbilisi, Georgia": "", "Florida, Uruguay": ""}.items():
             with self.subTest(loc):
                 self.assertEqual(country_of(loc), want)
