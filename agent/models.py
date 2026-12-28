@@ -44,7 +44,7 @@ class Config(Singleton):
     jobright_lists = models.TextField(blank=True, default="\n".join(
         f"2026-{x}-New-Grad" for x in ("Software-Engineer", "Data-Analysis", "Product-Management")))
     use_foorilla = models.BooleanField(default=True, help_text="Needs FOORILLA_API_KEY.")
-    model_score = models.CharField(max_length=60, default="claude-opus-5-6")
+    model_score = models.CharField(max_length=60, default="claude-sonnet-5-6")
     model_write = models.CharField(max_length=60, default="claude-opus-5-6")
     model_match = models.CharField(max_length=60, default="claude-opus-5-6")
     answers_rev = models.PositiveIntegerField(default=1, editable=False)
